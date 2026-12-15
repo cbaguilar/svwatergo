@@ -170,5 +170,7 @@ curl -i -X POST \
 
 ## Notes
 
-- `cmd/server/main.go` now honors `APP_PORT` (default `8080`) so multiple instances can run simultaneously.
+- The backend binds `APP_HOST` (default `127.0.0.1`) and `APP_PORT` (default `8080`). Keep the default loopback bind when Apache proxies to it; set `APP_HOST=0.0.0.0` only inside a container where port publishing is already restricted to `127.0.0.1`.
+- Legacy ingest routes (`/UploadDataNew`, `/uploadDataNew`, `/uploadSensorDataNew`) require verified mTLS proxy headers (`X-Client-Verify: SUCCESS`, `X-Client-DN`, and `X-Client-Serial`) by default. Apply `svwatergo-mtls-all-ingest-snippet.conf` before enabling uploads. For isolated local development only, set `INGEST_ALLOW_INSECURE=1` to bypass that requirement.
+- Authentication fails closed when neither `ADMIN_EMAILS`/`ALLOWED_EMAILS` nor an existing user record grants access. Set `AUTH_OPEN_REGISTRATION=1` only if intentional open Google sign-up is required.
 - The backend also loads `.env` from its working directory, but variables in `/etc/svwatergo/*.env` win because they are already set by systemd.

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -127,31 +128,49 @@ func (a *AnalyticsAPI) CreateAudioInferenceRun(c *gin.Context) {
 	})
 }
 
+const maxAnalyticsStageBytes = 256 << 20
+
 func (a *AnalyticsAPI) CreateAudioInferenceStage(c *gin.Context) {
 	stageRoot := strings.TrimSpace(os.Getenv("ANALYTICS_AUDIO_STAGE_ROOT"))
 	if stageRoot == "" {
 		stageRoot = filepath.Join("data", "analytics", "staging")
 	}
-	if err := os.MkdirAll(stageRoot, 0o755); err != nil {
-		c.JSON(http.StatusInternalServerError, errJSON("Internal", "failed to prepare staging dir", gin.H{"err": err.Error()}))
+	if err := os.MkdirAll(stageRoot, 0o700); err != nil {
+		c.JSON(http.StatusInternalServerError, errJSON("Internal", "failed to prepare staging dir", nil))
 		return
 	}
+
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxAnalyticsStageBytes)
 
 	// Multipart upload path.
 	fh, err := c.FormFile("file")
 	if err == nil && fh != nil {
 		safeName := sanitizeStageFilename(fh.Filename)
+		if safeName == "" {
+			safeName = "upload.wav"
+		}
 		stageName := time.Now().UTC().Format("20060102T150405.000000000Z") + "_" + safeName
 		dst := filepath.Join(stageRoot, stageName)
 		if err := c.SaveUploadedFile(fh, dst); err != nil {
-			c.JSON(http.StatusInternalServerError, errJSON("Internal", "failed saving upload", gin.H{"err": err.Error()}))
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				c.JSON(http.StatusRequestEntityTooLarge, errJSON("TooLarge", "upload exceeds size limit", nil))
+				return
+			}
+			c.JSON(http.StatusInternalServerError, errJSON("Internal", "failed saving upload", nil))
 			return
 		}
+		_ = os.Chmod(dst, 0o600)
 		c.JSON(http.StatusCreated, gin.H{
 			"staged_ref": dst,
 			"size_bytes": fh.Size,
 			"filename":   fh.Filename,
 		})
+		return
+	}
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		c.JSON(http.StatusRequestEntityTooLarge, errJSON("TooLarge", "upload exceeds size limit", nil))
 		return
 	}
 
@@ -162,18 +181,30 @@ func (a *AnalyticsAPI) CreateAudioInferenceStage(c *gin.Context) {
 	}
 	stageName := time.Now().UTC().Format("20060102T150405.000000000Z") + "_" + filename
 	dst := filepath.Join(stageRoot, stageName)
-	f, ferr := os.Create(dst)
+	f, ferr := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if ferr != nil {
-		c.JSON(http.StatusInternalServerError, errJSON("Internal", "failed creating staged file", gin.H{"err": ferr.Error()}))
+		c.JSON(http.StatusInternalServerError, errJSON("Internal", "failed creating staged file", nil))
 		return
 	}
 	defer f.Close()
-	n, cerr := io.Copy(f, c.Request.Body)
+	n, cerr := io.Copy(f, io.LimitReader(c.Request.Body, maxAnalyticsStageBytes+1))
 	if cerr != nil {
-		c.JSON(http.StatusInternalServerError, errJSON("Internal", "failed writing staged file", gin.H{"err": cerr.Error()}))
+		_ = os.Remove(dst)
+		var readMaxErr *http.MaxBytesError
+		if errors.As(cerr, &readMaxErr) {
+			c.JSON(http.StatusRequestEntityTooLarge, errJSON("TooLarge", "upload exceeds size limit", nil))
+			return
+		}
+		c.JSON(http.StatusInternalServerError, errJSON("Internal", "failed writing staged file", nil))
+		return
+	}
+	if n > maxAnalyticsStageBytes {
+		_ = os.Remove(dst)
+		c.JSON(http.StatusRequestEntityTooLarge, errJSON("TooLarge", "upload exceeds size limit", nil))
 		return
 	}
 	if n <= 0 {
+		_ = os.Remove(dst)
 		c.JSON(http.StatusBadRequest, errJSON("BadRequest", "empty upload body", nil))
 		return
 	}
@@ -185,19 +216,25 @@ func (a *AnalyticsAPI) CreateAudioInferenceStage(c *gin.Context) {
 }
 
 func sanitizeStageFilename(s string) string {
-	x := strings.TrimSpace(s)
-	if x == "" {
-		return ""
-	}
-	x = filepath.Base(x)
+	x := filepath.Base(strings.TrimSpace(s))
 	x = strings.ReplaceAll(x, "..", "")
-	x = strings.ReplaceAll(x, "/", "_")
-	x = strings.ReplaceAll(x, "\\", "_")
-	x = strings.TrimSpace(x)
-	if x == "" || x == "." || x == ".." {
+	var b strings.Builder
+	for _, r := range x {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	out := strings.Trim(b.String(), "._-")
+	if len(out) > 128 {
+		out = out[:128]
+	}
+	if out == "" || out == "." || out == ".." {
 		return ""
 	}
-	return x
+	return out
 }
 
 func (a *AnalyticsAPI) GetJob(c *gin.Context) {

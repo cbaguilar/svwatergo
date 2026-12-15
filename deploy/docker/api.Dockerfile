@@ -23,6 +23,7 @@ RUN apt-get update \
 COPY --from=build /out/svwatergo /usr/local/bin/svwatergo
 COPY config/sites ./config/sites
 
+ENV APP_HOST=0.0.0.0
 ENV APP_PORT=8080
 EXPOSE 8080
 

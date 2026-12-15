@@ -13,6 +13,25 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const (
+	maxUploadJSONBytes     = 16 << 20
+	maxUploadZipBytes      = 64 << 20
+	maxUploadZipEntryBytes = 32 << 20
+	maxUploadRecords       = 100000
+)
+
+func isRequestTooLarge(err error) bool {
+	var maxErr *http.MaxBytesError
+	return errors.As(err, &maxErr)
+}
+
+func parseUploadErrorStatus(err error) (int, gin.H) {
+	if isRequestTooLarge(err) {
+		return http.StatusRequestEntityTooLarge, gin.H{"error": "upload body is too large"}
+	}
+	return http.StatusBadRequest, gin.H{"error": err.Error()}
+}
+
 //gin handler, SaveSensorDataHandler
 
 // SaveSensorDataHandler is a gin handler that saves sensor data to the database.
@@ -22,7 +41,8 @@ func SaveSensorDataHandler(ingestion *systemservice.DataIngestionService) gin.Ha
 	return func(c *gin.Context) {
 		records, err := parseUploadRecords(c)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			status, payload := parseUploadErrorStatus(err)
+			c.JSON(status, payload)
 			return
 		}
 
@@ -75,7 +95,8 @@ func SaveSensorDataCaptureOnlyHandler() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		records, err := parseUploadRecords(c)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			status, payload := parseUploadErrorStatus(err)
+			c.JSON(status, payload)
 			return
 		}
 
@@ -101,11 +122,16 @@ func SaveSensorDataCaptureOnlyHandler() gin.HandlerFunc {
 func parseUploadRecords(c *gin.Context) ([]map[string]any, error) {
 	ct := c.GetHeader("Content-Type")
 	if strings.Contains(strings.ToLower(ct), "application/zip") {
-		return parseZipRecords(c.Request.Body)
+		limited := http.MaxBytesReader(c.Writer, c.Request.Body, maxUploadZipBytes)
+		return parseZipRecords(limited)
 	}
 
-	body, err := io.ReadAll(c.Request.Body)
+	limited := http.MaxBytesReader(c.Writer, c.Request.Body, maxUploadJSONBytes)
+	body, err := io.ReadAll(limited)
 	if err != nil {
+		if isRequestTooLarge(err) {
+			return nil, err
+		}
 		return nil, errors.New("failed to read body")
 	}
 	return parseJSONRecords(body)
@@ -114,6 +140,9 @@ func parseUploadRecords(c *gin.Context) ([]map[string]any, error) {
 func parseJSONRecords(body []byte) ([]map[string]any, error) {
 	var records []map[string]any
 	if err := json.Unmarshal(body, &records); err == nil {
+		if len(records) > maxUploadRecords {
+			return nil, errors.New("too many records in upload")
+		}
 		return records, nil
 	}
 	var single map[string]any
@@ -135,14 +164,20 @@ func parseZipRecords(r io.Reader) ([]map[string]any, error) {
 	for _, f := range zr.File {
 		name := strings.ToLower(f.Name)
 		if name == "temp.txt" || strings.HasSuffix(name, "/temp.txt") {
+			if f.UncompressedSize64 > maxUploadZipEntryBytes {
+				return nil, errors.New("temp.txt is too large")
+			}
 			rc, err := f.Open()
 			if err != nil {
 				return nil, errors.New("failed to open temp.txt")
 			}
 			defer rc.Close()
-			body, err := io.ReadAll(rc)
+			body, err := io.ReadAll(io.LimitReader(rc, maxUploadZipEntryBytes+1))
 			if err != nil {
 				return nil, errors.New("failed to read temp.txt")
+			}
+			if len(body) > maxUploadZipEntryBytes {
+				return nil, errors.New("temp.txt is too large")
 			}
 			return parseJSONRecords(body)
 		}

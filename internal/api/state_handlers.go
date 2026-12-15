@@ -15,6 +15,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const (
+	defaultRangeMaxPoints = 2000
+	maxRangeMaxPoints     = 5000
+	maxUnsampledRange     = 24 * time.Hour
+)
+
 type StateAPI struct {
 	Reg  systemservice.Registry
 	Meta *metadata.Store
@@ -135,6 +141,19 @@ func (a *StateAPI) GetRange(c *gin.Context) {
 	maxPts := qint(c.Query("max_points"), 0)
 	method := qenum(c.Query("smooth"), "none", []string{"none", "median", "mean", "gauss"})
 	window := qint(c.Query("window"), 0)
+	if sample == "none" {
+		if end.Sub(start) > maxUnsampledRange {
+			c.JSON(http.StatusBadRequest, errJSON("BadRequest", "unsampled range is limited to 24 hours; use sample=stride or sample=bin", gin.H{"max_hours": 24}))
+			return
+		}
+	} else {
+		if maxPts <= 0 {
+			maxPts = defaultRangeMaxPoints
+		}
+		if maxPts > maxRangeMaxPoints {
+			maxPts = maxRangeMaxPoints
+		}
+	}
 
 	sampledInDB := false
 	var rows []map[string]interface{}

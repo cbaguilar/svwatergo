@@ -3,9 +3,11 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"image/png"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -195,8 +197,13 @@ func (a *AudioAPI) PlayArtifact(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, errJSON("Internal", "get audio artifact failed", gin.H{"err": err.Error()}))
 		return
 	}
-	if strings.TrimSpace(item.PublicURL) != "" {
-		c.Redirect(http.StatusFound, item.PublicURL)
+	if publicURL := strings.TrimSpace(item.PublicURL); publicURL != "" {
+		u, err := url.Parse(publicURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			c.JSON(http.StatusBadRequest, errJSON("BadRequest", "invalid artifact public URL", gin.H{"id": id}))
+			return
+		}
+		c.Redirect(http.StatusFound, publicURL)
 		return
 	}
 	c.JSON(http.StatusNotImplemented, errJSON("NotImplemented", "audio artifact playback requires public_url or S3 proxy support", gin.H{
@@ -214,6 +221,10 @@ func (a *AudioAPI) PlayLocalFile(c *gin.Context) {
 	}
 	resolved, err := audio.ResolvePlayablePath(rawPath)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			c.JSON(http.StatusNotFound, errJSON("NotFound", "audio file not found", gin.H{"path": rawPath}))
+			return
+		}
 		c.JSON(http.StatusBadRequest, errJSON("BadRequest", err.Error(), gin.H{"path": rawPath}))
 		return
 	}
@@ -253,6 +264,10 @@ func (a *AudioAPI) LocalFileSpectrogram(c *gin.Context) {
 	}
 	resolved, err := audio.ResolvePlayablePath(rawPath)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			c.JSON(http.StatusNotFound, errJSON("NotFound", "audio file not found", gin.H{"path": rawPath}))
+			return
+		}
 		c.JSON(http.StatusBadRequest, errJSON("BadRequest", err.Error(), gin.H{"path": rawPath}))
 		return
 	}

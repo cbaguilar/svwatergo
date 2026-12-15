@@ -24,12 +24,12 @@ services:
       - RECORD_KEEP=${RECORD_KEEP:-7d}
       - RECORD_PATH=/record/camera=%path/date=%Y-%m-%d/
     ports:
-      - "1935:1935" # RTMP
-      - "8554:8554" # RTSP
-      - "8888:8888" # HLS
-      - "8889:8889" # WebRTC signaling
-      - "8189:8189/udp" # WebRTC ICE/UDP
-      - "5000:5000" # Web UI
+      - "127.0.0.1:1935:1935" # RTMP
+      - "127.0.0.1:8554:8554" # RTSP
+      - "127.0.0.1:8888:8888" # HLS
+      - "127.0.0.1:8889:8889" # WebRTC signaling
+      - "127.0.0.1:8189:8189/udp" # WebRTC ICE/UDP
+      - "127.0.0.1:5000:5000" # Web UI
     volumes:
       - ./config:/config
       - ./record:/record

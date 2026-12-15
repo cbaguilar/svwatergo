@@ -76,10 +76,41 @@ func (a *SiteAPI) GetSeries(c *gin.Context) {
 		return
 	}
 
-	rows, err := mgr.GetRange(start, end)
+	sample := qenum(c.Query("sample"), "stride", []string{"none", "stride", "bin"})
+	maxPts := qint(c.Query("max_points"), defaultRangeMaxPoints)
+	if sample == "none" {
+		if end.Sub(start) > maxUnsampledRange {
+			c.JSON(http.StatusBadRequest, errJSON("BadRequest", "unsampled range is limited to 24 hours; use sample=stride or sample=bin", gin.H{"max_hours": 24}))
+			return
+		}
+		maxPts = 0
+	} else {
+		if maxPts <= 0 {
+			maxPts = defaultRangeMaxPoints
+		}
+		if maxPts > maxRangeMaxPoints {
+			maxPts = maxRangeMaxPoints
+		}
+	}
+
+	sampledInDB := false
+	var rows []map[string]any
+	var err error
+	if sample != "none" && maxPts > 0 {
+		if sampledMgr, ok := mgr.(systemservice.SampledRangeManager); ok {
+			rows, err = sampledMgr.GetRangeSampled(start, end, sample, maxPts)
+			sampledInDB = err == nil
+		}
+	}
+	if rows == nil && err == nil {
+		rows, err = mgr.GetRange(start, end)
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, errJSON("Internal", "get range error", gin.H{"err": err.Error()}))
 		return
+	}
+	if !sampledInDB {
+		rows = downsample(rows, sample, maxPts)
 	}
 
 	fields := parseFields(c.Query("fields"))
@@ -262,17 +293,17 @@ func (a *SiteAPI) GetNextStateForecast(c *gin.Context) {
 			"as_of": asOf.UTC().Format(time.RFC3339),
 		},
 		"data": gin.H{
-			"current_state_code":              nullableNumber(currentStateCode),
-			"is_ro_running":                   isRORunning,
-			"forecast_method":                 "fill_to_target_pct_at_current_permeate_flow",
-			"assumed_target_pct":              util.Round2(targetPct),
+			"current_state_code":                nullableNumber(currentStateCode),
+			"is_ro_running":                     isRORunning,
+			"forecast_method":                   "fill_to_target_pct_at_current_permeate_flow",
+			"assumed_target_pct":                util.Round2(targetPct),
 			"assumed_product_tank_capacity_gal": util.Round2(capacityGal),
-			"current_product_tank_pct":        nil,
-			"current_permeate_flow_gpm":       nil,
-			"estimated_next_state":            nil,
-			"estimated_time_to_next_state_s":  nil,
-			"estimated_time_to_next_state_min": nil,
-			"estimated_transition_at":         nil,
+			"current_product_tank_pct":          nil,
+			"current_permeate_flow_gpm":         nil,
+			"estimated_next_state":              nil,
+			"estimated_time_to_next_state_s":    nil,
+			"estimated_time_to_next_state_min":  nil,
+			"estimated_transition_at":           nil,
 		},
 	}
 

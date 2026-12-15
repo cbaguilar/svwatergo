@@ -90,14 +90,22 @@ func apiRequestRateLimit() gin.HandlerFunc {
 }
 
 func requestClientIP(r *http.Request) string {
-	if ip := net.ParseIP(strings.TrimSpace(r.Header.Get("X-SVWater-Client-IP"))); ip != nil {
-		return ip.String()
-	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err == nil {
-		if ip := net.ParseIP(host); ip != nil {
-			return ip.String()
+		if peer := net.ParseIP(host); peer != nil {
+			// Only trust the proxy-supplied client IP header from loopback or
+			// private-network peers. Direct public clients cannot spoof it.
+			if isTrustedProxyIP(peer) {
+				if ip := net.ParseIP(strings.TrimSpace(r.Header.Get("X-SVWater-Client-IP"))); ip != nil {
+					return ip.String()
+				}
+			}
+			return peer.String()
 		}
 	}
 	return r.RemoteAddr
+}
+
+func isTrustedProxyIP(ip net.IP) bool {
+	return ip.IsLoopback() || ip.IsPrivate()
 }

@@ -20,27 +20,32 @@ import (
 )
 
 type Dependencies struct {
-	Ingestion        *systemservice.DataIngestionService
-	Registry         systemservice.Registry
-	Metadata         *metadata.Store
-	Auth             *auth.Auth
-	ReportsStore     *reports.Store
-	GrabSamplesStore *grabsamples.Store
-	AudioStore       *audio.Store
-	UsersStore       *users.Store
-	AnalyticsStore   *analytics.Store
-	AnalyticsRunner  *analytics.Runner
-	MailSender       mail.Sender
-	AdminEmails      []string
-	IngestDisabled   bool
-	ReadOnly         bool
-	DBClient         *database.SQLXClient
+	Ingestion         *systemservice.DataIngestionService
+	Registry          systemservice.Registry
+	Metadata          *metadata.Store
+	Auth              *auth.Auth
+	ReportsStore      *reports.Store
+	GrabSamplesStore  *grabsamples.Store
+	AudioStore        *audio.Store
+	UsersStore        *users.Store
+	AnalyticsStore    *analytics.Store
+	AnalyticsRunner   *analytics.Runner
+	MailSender        mail.Sender
+	AdminEmails       []string
+	IngestDisabled    bool
+	RequireIngestMTLS bool
+	ReadOnly          bool
+	DBClient          *database.SQLXClient
 }
 
 func SetupRouter(deps Dependencies) *gin.Engine {
 	// Disable Console Color
 	// gin.DisableConsoleColor()
-	r := gin.Default()
+	r := gin.New()
+	r.Use(gin.Recovery())
+	// Never log query strings: WebSocket auth tokens use ?access_token=...
+	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipQueryString: true}))
+	r.Use(securityHeaders())
 	r.Use(cors.New(cors.Config{
 		AllowOriginFunc: func(origin string) bool {
 			o := strings.ToLower(strings.TrimSpace(origin))
@@ -121,10 +126,20 @@ func SetupRouter(deps Dependencies) *gin.Engine {
 	}
 	{
 		analyticsGroup := v1.Group("/analytics")
-		analyticsGroup.POST("/feature-runs", analyticsAPI.CreateFeatureRun)
-		analyticsGroup.POST("/pca-runs", analyticsAPI.CreatePCARun)
-		registerAudioAlignRoute(analyticsGroup, analyticsAPI)
-		registerAudioInferenceRoute(analyticsGroup, analyticsAPI)
+		disabled := func(c *gin.Context) {
+			c.JSON(http.StatusServiceUnavailable, errJSON("ReadOnly", "server is in read-only mode", nil))
+		}
+		if deps.ReadOnly {
+			analyticsGroup.POST("/feature-runs", disabled)
+			analyticsGroup.POST("/pca-runs", disabled)
+			registerAudioAlignRoute(analyticsGroup, analyticsAPI, disabled)
+			registerAudioInferenceRoute(analyticsGroup, analyticsAPI, disabled)
+		} else {
+			analyticsGroup.POST("/feature-runs", analyticsAPI.CreateFeatureRun)
+			analyticsGroup.POST("/pca-runs", analyticsAPI.CreatePCARun)
+			registerAudioAlignRoute(analyticsGroup, analyticsAPI, nil)
+			registerAudioInferenceRoute(analyticsGroup, analyticsAPI, nil)
+		}
 		analyticsGroup.GET("/jobs", analyticsAPI.ListJobs)
 		analyticsGroup.GET("/jobs/:id", analyticsAPI.GetJob)
 
@@ -221,20 +236,25 @@ func SetupRouter(deps Dependencies) *gin.Engine {
 		shadowIngestion := *deps.Ingestion
 		shadowIngestion.DryRun = true
 		shadowIngestion.OnIngest = nil
-		shadow := SaveSensorDataHandler(&shadowIngestion)
+		shadow := guardLegacyIngest(deps.RequireIngestMTLS, SaveSensorDataHandler(&shadowIngestion))
 		r.POST("/UploadDataNew", shadow)
 		r.POST("/uploadDataNew", shadow)       // alias for legacy mirror path
 		r.POST("/uploadSensorDataNew", shadow) // alias
 	} else {
-		r.POST("/UploadDataNew", SaveSensorDataHandler(deps.Ingestion))
-		r.POST("/uploadDataNew", SaveSensorDataHandler(deps.Ingestion))       // alias for legacy mirror path
-		r.POST("/uploadSensorDataNew", SaveSensorDataHandler(deps.Ingestion)) // alias
+		ingestHandler := guardLegacyIngest(deps.RequireIngestMTLS, SaveSensorDataHandler(deps.Ingestion))
+		r.POST("/UploadDataNew", ingestHandler)
+		r.POST("/uploadDataNew", ingestHandler)       // alias for legacy mirror path
+		r.POST("/uploadSensorDataNew", ingestHandler) // alias
 	}
 
 	return r
 }
 
-func registerAudioAlignRoute(group *gin.RouterGroup, analyticsAPI *AnalyticsAPI) {
+func registerAudioAlignRoute(group *gin.RouterGroup, analyticsAPI *AnalyticsAPI, disabled gin.HandlerFunc) {
+	if disabled != nil {
+		group.POST("/audio-align-runs", disabled)
+		return
+	}
 	type audioAlignCreator interface {
 		CreateAudioAlignPLCRun(*gin.Context)
 	}
@@ -243,7 +263,12 @@ func registerAudioAlignRoute(group *gin.RouterGroup, analyticsAPI *AnalyticsAPI)
 	}
 }
 
-func registerAudioInferenceRoute(group *gin.RouterGroup, analyticsAPI *AnalyticsAPI) {
+func registerAudioInferenceRoute(group *gin.RouterGroup, analyticsAPI *AnalyticsAPI, disabled gin.HandlerFunc) {
+	if disabled != nil {
+		group.POST("/audio-inference-runs", disabled)
+		group.POST("/audio-inference-stage", disabled)
+		return
+	}
 	type audioInferenceCreator interface {
 		CreateAudioInferenceRun(*gin.Context)
 	}

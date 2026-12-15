@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Message struct {
@@ -83,11 +84,12 @@ func (s *SMTPSender) Send(msg Message) error {
 		return fmt.Errorf("missing subject")
 	}
 
-	addr := fmt.Sprintf("%s:%d", s.cfg.Host, s.cfg.Port)
-	conn, err := net.Dial("tcp", addr)
+	addr := net.JoinHostPort(s.cfg.Host, strconv.Itoa(s.cfg.Port))
+	conn, err := net.DialTimeout("tcp", addr, 10*time.Second)
 	if err != nil {
 		return fmt.Errorf("smtp dial: %w", err)
 	}
+	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
 	defer conn.Close()
 
 	client, err := smtp.NewClient(conn, s.cfg.Host)
@@ -97,9 +99,11 @@ func (s *SMTPSender) Send(msg Message) error {
 	defer client.Close()
 
 	if ok, _ := client.Extension("STARTTLS"); ok {
-		if err := client.StartTLS(&tls.Config{ServerName: s.cfg.Host}); err != nil {
+		if err := client.StartTLS(&tls.Config{ServerName: s.cfg.Host, MinVersion: tls.VersionTLS12}); err != nil {
 			return fmt.Errorf("smtp starttls: %w", err)
 		}
+	} else if !envBool("SMTP_ALLOW_INSECURE") {
+		return fmt.Errorf("smtp server does not support STARTTLS")
 	}
 
 	auth := smtp.PlainAuth("", s.cfg.User, s.cfg.Pass, s.cfg.Host)
@@ -138,7 +142,13 @@ func (s *SMTPSender) Send(msg Message) error {
 }
 
 func renderMessage(cfg SMTPConfig, msg Message) string {
-	toLine := strings.Join(msg.To, ", ")
+	recipients := make([]string, 0, len(msg.To))
+	for _, rcpt := range msg.To {
+		if v := sanitizeHeader(rcpt); strings.TrimSpace(v) != "" {
+			recipients = append(recipients, v)
+		}
+	}
+	toLine := strings.Join(recipients, ", ")
 	replyTo := strings.TrimSpace(msg.ReplyTo)
 	if replyTo == "" {
 		replyTo = cfg.ReplyTo
@@ -148,14 +158,14 @@ func renderMessage(cfg SMTPConfig, msg Message) string {
 	}
 
 	headers := []string{
-		fmt.Sprintf("From: %s", cfg.From),
+		fmt.Sprintf("From: %s", sanitizeHeader(cfg.From)),
 		fmt.Sprintf("To: %s", toLine),
 		fmt.Sprintf("Subject: %s", sanitizeHeader(msg.Subject)),
 		"MIME-Version: 1.0",
 		"Content-Type: text/plain; charset=\"utf-8\"",
 	}
 	if replyTo != "" {
-		headers = append(headers, fmt.Sprintf("Reply-To: %s", replyTo))
+		headers = append(headers, fmt.Sprintf("Reply-To: %s", sanitizeHeader(replyTo)))
 	}
 
 	return strings.Join(headers, "\r\n") + "\r\n\r\n" + msg.TextBody + "\r\n"
@@ -173,4 +183,13 @@ func envOrDefault(key, def string) string {
 		return def
 	}
 	return v
+}
+
+func envBool(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
 }

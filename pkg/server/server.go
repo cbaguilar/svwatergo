@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
@@ -154,27 +155,37 @@ func (s *Server) StartContext(ctx context.Context) error {
 	}
 
 	router := api.SetupRouter(api.Dependencies{
-		Ingestion:        ing,
-		Registry:         ing.Reg,
-		Metadata:         metaStore,
-		Auth:             authn,
-		ReportsStore:     reportsStore,
-		GrabSamplesStore: grabSamplesStore,
-		AudioStore:       audioStore,
-		UsersStore:       usersStore,
-		AnalyticsStore:   analyticsStore,
-		AnalyticsRunner:  analyticsRunner,
-		MailSender:       mailSender,
-		AdminEmails:      adminEmails,
-		IngestDisabled:   ingestDisabled,
-		ReadOnly:         readOnly,
-		DBClient:         dbClient,
+		Ingestion:         ing,
+		Registry:          ing.Reg,
+		Metadata:          metaStore,
+		Auth:              authn,
+		ReportsStore:      reportsStore,
+		GrabSamplesStore:  grabSamplesStore,
+		AudioStore:        audioStore,
+		UsersStore:        usersStore,
+		AnalyticsStore:    analyticsStore,
+		AnalyticsRunner:   analyticsRunner,
+		MailSender:        mailSender,
+		AdminEmails:       adminEmails,
+		IngestDisabled:    ingestDisabled,
+		RequireIngestMTLS: !s.config.IngestAllowInsecure,
+		ReadOnly:          readOnly,
+		DBClient:          dbClient,
 	})
-	log.Printf("Server starting on port %s", s.config.Port)
+	if s.config.AuthDisabled && !readOnly {
+		log.Printf("WARNING: AUTH_DISABLED is enabled on a writable server; API routes are unauthenticated")
+	}
+	if !s.config.IngestAllowInsecure {
+		log.Printf("Ingestion requires trusted mTLS proxy headers (X-Client-Verify: SUCCESS)")
+	}
+	addr := net.JoinHostPort(strings.TrimSpace(s.config.Host), s.config.Port)
+	log.Printf("Server starting on %s", addr)
 	httpServer := &http.Server{
-		Addr:              ":" + s.config.Port,
+		Addr:              addr,
 		Handler:           router,
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 	errCh := make(chan error, 1)
 	go func() {

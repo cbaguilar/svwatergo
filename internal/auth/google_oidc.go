@@ -345,19 +345,27 @@ func (a *Auth) ensureAllowed(ctx context.Context, id Identity) error {
 		if err != nil {
 			return fmt.Errorf("forbidden")
 		}
-		// Preserve existing behavior: with no configured allowlist, auth is open.
 		if hasUsers {
 			return fmt.Errorf("forbidden")
 		}
-		if len(a.cfg.AllowedEmails) == 0 && len(a.cfg.AdminEmails) == 0 {
+		if len(a.cfg.AllowedEmails) == 0 && len(a.cfg.AdminEmails) == 0 && authOpenRegistrationEnabled() {
 			return nil
 		}
 		return fmt.Errorf("forbidden")
 	}
-	if len(a.cfg.AllowedEmails) == 0 && len(a.cfg.AdminEmails) == 0 {
+	if len(a.cfg.AllowedEmails) == 0 && len(a.cfg.AdminEmails) == 0 && authOpenRegistrationEnabled() {
 		return nil
 	}
 	return fmt.Errorf("forbidden")
+}
+
+func authOpenRegistrationEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("AUTH_OPEN_REGISTRATION"))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
 }
 
 func isForbiddenErr(err error) bool {

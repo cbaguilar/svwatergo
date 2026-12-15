@@ -6,30 +6,37 @@ import (
 )
 
 type Config struct {
+	Host        string
 	Port        string
 	DatabaseURL string
 	SQLitePath  string
 
-	MetadataDir    string
-	AuthDisabled   bool
-	IngestDisabled bool
-	ReadOnlyMode   bool
+	MetadataDir         string
+	AuthDisabled        bool
+	IngestDisabled      bool
+	IngestAllowInsecure bool
+	ReadOnlyMode        bool
 }
 
 // Load reads the configuration from environment variables
 func Load() Config {
 	return Config{
-		Port:           getEnv("APP_PORT", "8080"),
-		DatabaseURL:    strings.TrimSpace(os.Getenv("DATABASE_URL")),
-		SQLitePath:     getEnv("SQLITE_PATH", "./data/svwatergo.db"),
-		MetadataDir:    getEnv("SITE_METADATA_DIR", "config/sites"),
-		AuthDisabled:   envEnabled("AUTH_DISABLED"),
-		IngestDisabled: envEnabled("INGEST_DISABLED"),
-		ReadOnlyMode:   envEnabled("READ_ONLY_MODE"),
+		Host:                getEnv("APP_HOST", "127.0.0.1"),
+		Port:                getEnv("APP_PORT", "8080"),
+		DatabaseURL:         strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		SQLitePath:          getEnv("SQLITE_PATH", "./data/svwatergo.db"),
+		MetadataDir:         getEnv("SITE_METADATA_DIR", "config/sites"),
+		AuthDisabled:        envEnabled("AUTH_DISABLED"),
+		IngestDisabled:      envEnabled("INGEST_DISABLED"),
+		IngestAllowInsecure: envEnabled("INGEST_ALLOW_INSECURE"),
+		ReadOnlyMode:        envEnabled("READ_ONLY_MODE"),
 	}.WithDefaults()
 }
 
 func (c Config) WithDefaults() Config {
+	if strings.TrimSpace(c.Host) == "" {
+		c.Host = "127.0.0.1"
+	}
 	if strings.TrimSpace(c.Port) == "" {
 		c.Port = "8080"
 	}

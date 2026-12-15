@@ -12,6 +12,11 @@ import (
 	"strings"
 )
 
+const (
+	maxWavChunkBytes = 64 << 20
+	maxWavDataBytes  = 256 << 20
+)
+
 func ResolvePlayablePath(rawPath string) (string, error) {
 	if filepath.IsAbs(rawPath) {
 		return "", errors.New("absolute paths are not allowed")
@@ -33,7 +38,19 @@ func ResolvePlayablePath(rawPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(wd, clean), nil
+	realBase, err := filepath.EvalSymlinks(filepath.Join(wd, "data"))
+	if err != nil {
+		return "", err
+	}
+	rel := strings.TrimPrefix(clean, "data"+string(filepath.Separator))
+	realTarget, err := filepath.EvalSymlinks(filepath.Join(realBase, rel))
+	if err != nil {
+		return "", err
+	}
+	if realTarget != realBase && !strings.HasPrefix(realTarget, realBase+string(filepath.Separator)) {
+		return "", errors.New("path escapes data directory")
+	}
+	return realTarget, nil
 }
 
 func ReadWAVMonoFloat64(path string) ([]float64, int, error) {
@@ -62,26 +79,39 @@ func ReadWAVMonoFloat64(path string) ([]float64, int, error) {
 		}
 		chunkID := string(chunkHeader[0:4])
 		chunkSize := binary.LittleEndian.Uint32(chunkHeader[4:8])
-		chunk := make([]byte, chunkSize)
-		if _, err := io.ReadFull(f, chunk); err != nil {
-			return nil, 0, err
+		readChunk := chunkID == "fmt " || chunkID == "data"
+		if !readChunk {
+			if _, err := io.CopyN(io.Discard, f, int64(chunkSize)); err != nil {
+				return nil, 0, err
+			}
+		} else {
+			if chunkID == "fmt " && chunkSize > maxWavChunkBytes {
+				return nil, 0, errors.New("fmt chunk is too large")
+			}
+			if chunkID == "data" && chunkSize > maxWavDataBytes {
+				return nil, 0, errors.New("data chunk is too large")
+			}
+			chunk := make([]byte, chunkSize)
+			if _, err := io.ReadFull(f, chunk); err != nil {
+				return nil, 0, err
+			}
+			switch chunkID {
+			case "fmt ":
+				if len(chunk) < 16 {
+					return nil, 0, errors.New("invalid fmt chunk")
+				}
+				audioFormat = binary.LittleEndian.Uint16(chunk[0:2])
+				channels = binary.LittleEndian.Uint16(chunk[2:4])
+				sampleRate = binary.LittleEndian.Uint32(chunk[4:8])
+				bitsPerSample = binary.LittleEndian.Uint16(chunk[14:16])
+			case "data":
+				data = chunk
+			}
 		}
 		if chunkSize%2 == 1 {
 			if _, err := f.Seek(1, io.SeekCurrent); err != nil {
 				return nil, 0, err
 			}
-		}
-		switch chunkID {
-		case "fmt ":
-			if len(chunk) < 16 {
-				return nil, 0, errors.New("invalid fmt chunk")
-			}
-			audioFormat = binary.LittleEndian.Uint16(chunk[0:2])
-			channels = binary.LittleEndian.Uint16(chunk[2:4])
-			sampleRate = binary.LittleEndian.Uint32(chunk[4:8])
-			bitsPerSample = binary.LittleEndian.Uint16(chunk[14:16])
-		case "data":
-			data = chunk
 		}
 	}
 	if sampleRate == 0 || channels == 0 || len(data) == 0 {

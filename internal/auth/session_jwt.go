@@ -38,6 +38,9 @@ func NewSessionJWTFromEnv() (*SessionJWT, error) {
 	if secret == "" {
 		return nil, nil
 	}
+	if len(secret) < 32 {
+		return nil, fmt.Errorf("JWT_SECRET must be at least 32 characters")
+	}
 
 	ttl := 24 * time.Hour
 	if raw := strings.TrimSpace(os.Getenv("JWT_TTL")); raw != "" {
