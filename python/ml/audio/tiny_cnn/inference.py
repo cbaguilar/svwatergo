@@ -75,6 +75,7 @@ def predict_audio_tiny_cnn(
     mel_npz_path: Optional[Path] = None,
     mel_npz_key: str = "mel",
     mel_npz_index: int = 0,
+    device_hint: str = "auto",
 ) -> Dict[str, Any]:
     bundle = load_audio_tiny_cnn_bundle(model_path)
     return predict_audio_tiny_cnn_from_bundle(
@@ -84,6 +85,7 @@ def predict_audio_tiny_cnn(
         mel_npz_path=mel_npz_path,
         mel_npz_key=mel_npz_key,
         mel_npz_index=mel_npz_index,
+        device_hint=device_hint,
     )
 
 
@@ -95,9 +97,10 @@ def predict_audio_tiny_cnn_from_bundle(
     mel_npz_path: Optional[Path] = None,
     mel_npz_key: str = "mel",
     mel_npz_index: int = 0,
+    device_hint: str = "auto",
 ) -> Dict[str, Any]:
     torch, _, _, _ = require_torch()
-    device = select_device(torch)
+    device = select_device(torch, device_hint)
     expected_shape = (int(bundle["mel_shape"]["n_mels"]), int(bundle["mel_shape"]["n_frames"]))
     mel = load_mel_input(
         expected_shape=expected_shape,

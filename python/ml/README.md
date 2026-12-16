@@ -12,6 +12,9 @@ This folder is a new, generalizable ML pipeline for datasets, features, training
   - `pann.py`, `embeddings.py` — PANNs backend, frozen MLP head training/inference.
   - `multitask/` — multi-task embedding MLP package (`models.py`, `data.py`, `metrics.py`, `losses.py`, `trainer.py`).
   - `results.py` — result dataclasses.
+- `timeseries/` New timeseries transformer package:
+  - `features.py`, `windowing.py`, `models.py`, `trainer.py`, `backtest.py`, `results.py`.
+  - `train/timeseries_transformer.py` is now a compatibility shim.
 - `registry/` Dataset registry (YAML for now).
 - `ingest/` Manifest creation helpers.
 - `features/` Feature extraction (audio mel implemented).

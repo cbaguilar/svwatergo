@@ -33,8 +33,22 @@ def seed_torch(torch, seed: int) -> None:
         pass
 
 
-def select_device(torch):
-    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+def select_device(torch, hint: str = "auto"):
+    key = str(hint or "auto").strip().lower()
+    if key == "cpu":
+        return torch.device("cpu")
+    if key == "cuda":
+        if not torch.cuda.is_available():
+            raise RuntimeError("Requested CUDA device but torch.cuda.is_available() is false")
+        return torch.device("cuda")
+    if key == "mps":
+        mps = getattr(torch.backends, "mps", None)
+        if mps is None or not mps.is_available():
+            raise RuntimeError("Requested MPS device but Apple MPS is unavailable")
+        return torch.device("mps")
+    if key in ("auto", ""):
+        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    raise ValueError(f"unsupported device: {hint}")
 
 
 def build_tiny_cnn_model(nn, *, out_dim: int):

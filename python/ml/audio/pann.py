@@ -211,20 +211,19 @@ def load_frozen_pretrained_embedding_head(model_path: Path) -> Dict[str, Any]:
     return obj
 
 
-def predict_audio_pretrained_frozen_head(
-    model_path: Path,
+def predict_frozen_from_bundle(
     *,
+    bundle: Dict[str, Any],
+    backend: Any,
     wav_path: Path,
-    device: str = "cuda",
 ) -> Dict[str, Any]:
-    bundle = load_frozen_pretrained_embedding_head(model_path)
+    """Predict with an already-loaded frozen PANNs head bundle + backend."""
     sr = int(bundle.get("sample_rate", 32000))
     target_seconds = float(bundle.get("target_seconds", 10.0))
     scaler = bundle["scaler"]
     clf = bundle["classifier"]
 
     y = _load_waveform(Path(wav_path), target_sr=sr, target_seconds=target_seconds)
-    backend = _PannsBackend(device=str(device))
     emb = backend.extract_embedding_np(np.expand_dims(y, axis=0))
     x = scaler.transform(np.asarray(emb, dtype=np.float32))
     pred_idx = int(clf.predict(x)[0])
@@ -253,6 +252,32 @@ def predict_audio_pretrained_frozen_head(
         "prediction_label": str(pred_label),
         "probabilities": prob_dict,
     }
+
+
+def build_frozen_head_predictor(
+    *,
+    model_path: Path,
+    device: str = "cpu",
+):
+    """Load a frozen PANNs head + backend once and return a wav-path callable."""
+    bundle = load_frozen_pretrained_embedding_head(model_path)
+    backend = _PannsBackend(device=str(device))
+
+    def _predict(wav_path: Path) -> Dict[str, Any]:
+        return predict_frozen_from_bundle(bundle=bundle, backend=backend, wav_path=wav_path)
+
+    return _predict
+
+
+def predict_audio_pretrained_frozen_head(
+    model_path: Path,
+    *,
+    wav_path: Path,
+    device: str = "cuda",
+) -> Dict[str, Any]:
+    bundle = load_frozen_pretrained_embedding_head(model_path)
+    backend = _PannsBackend(device=str(device))
+    return predict_frozen_from_bundle(bundle=bundle, backend=backend, wav_path=wav_path)
 
 
 # Legacy private aliases preserved for compatibility shims.

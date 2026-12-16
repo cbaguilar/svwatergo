@@ -27,15 +27,23 @@ Included wrapper CLIs:
 - `audio_inference.py` — shared audio inference job implementation used by both the worker
   and the HTTP service, with model-bundle caching.
 - `job_utils.py` — shared JSON/artifact helpers for job payloads.
+- `audio_datasets/` — refactored audio event/actuation dataset builders; legacy top-level
+  builder scripts are compatibility shims around `event_builder.py` and `actuation_builder.py`.
+- Audio inference now supports `pca_svm`, `tiny_cnn`, `pretrained_embedding_frozen_head`,
+  and `pretrained_embedding_multitask` model kinds, with `auto|cpu|cuda|mps` device hints
+  and model registry metadata (`model_kind`, `version`).
 
 The Go API (`/api/v1/analytics/*`) is the control plane for job creation, validation, and
 polling; Python executes jobs and writes artifacts under `ANALYTICS_ARTIFACTS_ROOT`.
 
-## Tests
+## Tests and CI
 
 ```bash
 ~/.venvs/svwatergo/bin/python -m unittest discover -s python/tests -v
 ```
+
+GitHub Actions runs Go tests and Python compile/tests via `.github/workflows/ci.yml`.
+Make targets: `make test-go`, `make test-python`, `make compile-python`, `make worker`.
 
 ## Productionization plan (short)
 

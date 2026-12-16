@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from python.units import label_with_unit
-from ..train.timeseries_transformer import (
+from ..timeseries import (
     backtest_timeseries_transformer,
 )
 from ..utils.parquet_discovery import discover_date_partitioned_parquets

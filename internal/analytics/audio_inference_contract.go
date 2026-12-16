@@ -20,7 +20,7 @@ type AudioInferenceModel struct {
 	Version   string `json:"version,omitempty"`
 	ModelPath string `json:"model_path,omitempty"`
 	ModelURI  string `json:"model_uri,omitempty"`
-	ModelKind string `json:"model_kind,omitempty"` // auto | tiny_cnn | pca_svm
+	ModelKind string `json:"model_kind,omitempty"` // auto | tiny_cnn | pca_svm | pretrained_embedding_frozen_head | pretrained_embedding_multitask
 }
 
 type AudioInferenceOutputs struct {
@@ -35,7 +35,7 @@ type AudioInferenceBatch struct {
 }
 
 type AudioInferenceExecution struct {
-	DeviceHint string `json:"device_hint,omitempty"` // auto | cpu | cuda
+	DeviceHint string `json:"device_hint,omitempty"` // auto | cpu | cuda | mps
 	TimeoutSec int    `json:"timeout_sec,omitempty"`
 }
 
@@ -98,11 +98,13 @@ func (r AudioInferenceRequest) Validate() error {
 	if len(r.Inputs) > r.Batch.MaxItems {
 		return fmt.Errorf("inputs exceeds batch.max_items")
 	}
-	if r.Execution.DeviceHint != "auto" && r.Execution.DeviceHint != "cpu" && r.Execution.DeviceHint != "cuda" {
-		return fmt.Errorf("execution.device_hint must be auto|cpu|cuda")
+	if r.Execution.DeviceHint != "auto" && r.Execution.DeviceHint != "cpu" && r.Execution.DeviceHint != "cuda" && r.Execution.DeviceHint != "mps" {
+		return fmt.Errorf("execution.device_hint must be auto|cpu|cuda|mps")
 	}
-	if r.Model.ModelKind != "auto" && r.Model.ModelKind != "tiny_cnn" && r.Model.ModelKind != "pca_svm" {
-		return fmt.Errorf("model.model_kind must be auto|tiny_cnn|pca_svm")
+	switch r.Model.ModelKind {
+	case "auto", "tiny_cnn", "pca_svm", "pretrained_embedding_frozen_head", "pretrained_embedding_multitask":
+	default:
+		return fmt.Errorf("model.model_kind must be auto|tiny_cnn|pca_svm|pretrained_embedding_frozen_head|pretrained_embedding_multitask")
 	}
 	seen := make(map[string]struct{}, len(r.Inputs))
 	for i, in := range r.Inputs {

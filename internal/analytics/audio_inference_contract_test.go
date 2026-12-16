@@ -47,6 +47,25 @@ func TestAudioInferenceRequestNormalizeDefaults(t *testing.T) {
 	}
 }
 
+func TestAudioInferenceRequestSupportsNewModelKindsAndDevices(t *testing.T) {
+	for _, kind := range []string{"auto", "pca_svm", "tiny_cnn", "pretrained_embedding_frozen_head", "pretrained_embedding_multitask"} {
+		req := baseAudioInferenceRequest()
+		req.Normalize()
+		req.Model.ModelKind = kind
+		if err := req.Validate(); err != nil {
+			t.Fatalf("model kind %q should validate, got %v", kind, err)
+		}
+	}
+	for _, device := range []string{"auto", "cpu", "cuda", "mps"} {
+		req := baseAudioInferenceRequest()
+		req.Normalize()
+		req.Execution.DeviceHint = device
+		if err := req.Validate(); err != nil {
+			t.Fatalf("device hint %q should validate, got %v", device, err)
+		}
+	}
+}
+
 func TestAudioInferenceRequestValidationErrors(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -87,6 +106,13 @@ func TestAudioInferenceRequestValidationErrors(t *testing.T) {
 				r.Model.ModelKind = "onnx"
 			},
 			want: "model.model_kind",
+		},
+		{
+			name: "bad device hint",
+			mutate: func(r *AudioInferenceRequest) {
+				r.Execution.DeviceHint = "tpu"
+			},
+			want: "execution.device_hint",
 		},
 		{
 			name: "upload missing staged ref",

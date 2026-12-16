@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..train.timeseries_transformer import fit_timeseries_transformer_multihorizon
+from ..timeseries import fit_timeseries_transformer_multihorizon
 from ..utils.parquet_discovery import discover_date_partitioned_parquets
 
 
