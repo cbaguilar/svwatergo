@@ -38,6 +38,15 @@ frontend/**/yarn-error.log*
 .env
 .env.*
 
+# Generated root-level research artifacts
+/*.png
+/audio_pca_svm_metrics.json
+
+# Python packaging metadata
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
 # Python analytics generated outputs and caches
 **/__pycache__/
 *.pyc

@@ -6,7 +6,6 @@ import json
 import sys
 import time
 from datetime import datetime, timezone
-from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -14,16 +13,14 @@ from uuid import uuid4
 
 import pandas as pd
 
-def _ensure_repo_on_syspath() -> None:
+if __package__ in (None, ""):
+    # Support direct script execution (python python/analytics/inference_service.py)
+    # as well as package/console-script execution.
     repo_root = Path(__file__).resolve().parents[2]
-    repo_root_str = str(repo_root)
-    if repo_root_str not in sys.path:
-        sys.path.insert(0, repo_root_str)
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
 
-
-_ensure_repo_on_syspath()
-
-from worker_main import run_audio_inference_job
+from python.analytics.audio_inference import run_audio_inference_job
 
 
 def _iso_now() -> str:

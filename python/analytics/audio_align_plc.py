@@ -10,8 +10,12 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
-from window_features.io import default_s3_data_key, read_parquet_bytes_to_df, s3_get_bytes
-from window_features.specs import PIPELINES
+try:
+    from .window_features.io import default_s3_data_key, read_parquet_bytes_to_df, s3_get_bytes
+    from .window_features.specs import PIPELINES
+except ImportError:  # direct script execution from python/analytics
+    from window_features.io import default_s3_data_key, read_parquet_bytes_to_df, s3_get_bytes
+    from window_features.specs import PIPELINES
 
 try:
     import boto3  # type: ignore

@@ -673,7 +673,7 @@ def fit_audio_pretrained_embedding_multitask(
     else:
         Y = np.asarray(y_all[np.asarray(keep_mask.to_numpy(), dtype=bool)], dtype=np.float32)
     split2 = split_norm.loc[keep_mask].reset_index(drop=True)
-    path_ser = _coerce_audio_path_column(df2, str(audio_path_col))
+    path_ser = _coerce_audio_path_column(df2, str(audio_path_col), require_all=False)
     emb_row_idx = df2["__emb_row_idx__"].to_numpy(dtype=np.int64, copy=False)
 
     idx_all = np.arange(len(df2), dtype=np.int64)

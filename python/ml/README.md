@@ -7,8 +7,14 @@ This folder is a new, generalizable ML pipeline for datasets, features, training
 - `ingest/` Manifest creation helpers.
 - `features/` Feature extraction (audio mel implemented).
 - `analysis/` PCA helpers.
-- `train/` Labeled dataset build + PCA/SVM training/inference.
+- `train/` Labeled dataset build + model training/inference; shared dataset helpers live in `train/common.py`.
 - `cli/` Thin CLI wrappers around library functions.
+
+## Tests
+
+```bash
+~/.venvs/svwatergo/bin/python -m unittest discover -s python/tests -v
+```
 
 ## Registry
 Edit `python/ml/registry/datasets.yaml` and point datasets to manifest files.

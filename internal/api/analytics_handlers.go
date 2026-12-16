@@ -46,15 +46,23 @@ func (a *AnalyticsAPI) CreateFeatureRun(c *gin.Context) {
 	}
 
 	createdBy := analyticsCreatedBy(c)
-	job, err := a.Store.CreateJob(c.Request.Context(), analytics.JobTypeFeatureEngineering, req.Site, createdBy, req)
+	var (
+		job analytics.Job
+		err error
+	)
+	if a.Runner != nil {
+		job, err = a.Runner.EnqueueFeature(c.Request.Context(), req, createdBy)
+	} else {
+		job, err = a.Store.CreateJob(c.Request.Context(), analytics.JobTypeFeatureEngineering, req.Site, createdBy, req)
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, errJSON("Internal", "create analytics job failed", gin.H{"err": err.Error()}))
 		return
 	}
 	c.JSON(http.StatusAccepted, gin.H{
 		"job":        job,
-		"queued":     true,
-		"next_step":  "worker execution pending implementation",
+		"queued":     a.Runner != nil,
+		"next_step":  "poll job_status until completed",
 		"job_status": "/api/v1/analytics/jobs/" + job.ID,
 	})
 }
@@ -78,15 +86,66 @@ func (a *AnalyticsAPI) CreatePCARun(c *gin.Context) {
 	}
 	req.Site = strings.ToLower(strings.TrimSpace(req.Site))
 	createdBy := analyticsCreatedBy(c)
-	job, err := a.Store.CreateJob(c.Request.Context(), analytics.JobTypePCA, req.Site, createdBy, req)
+	var (
+		job analytics.Job
+		err error
+	)
+	if a.Runner != nil {
+		job, err = a.Runner.EnqueuePCA(c.Request.Context(), req, createdBy)
+	} else {
+		job, err = a.Store.CreateJob(c.Request.Context(), analytics.JobTypePCA, req.Site, createdBy, req)
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, errJSON("Internal", "create analytics job failed", gin.H{"err": err.Error()}))
 		return
 	}
 	c.JSON(http.StatusAccepted, gin.H{
 		"job":        job,
-		"queued":     true,
-		"next_step":  "worker execution pending implementation",
+		"queued":     a.Runner != nil,
+		"next_step":  "poll job_status until completed",
+		"job_status": "/api/v1/analytics/jobs/" + job.ID,
+	})
+}
+
+func (a *AnalyticsAPI) CreateAudioAlignPLCRun(c *gin.Context) {
+	if a.Store == nil {
+		c.JSON(http.StatusNotImplemented, errJSON("NotImplemented", "analytics store not configured", nil))
+		return
+	}
+	var req analytics.AudioAlignPLCRunRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, errJSON("BadRequest", "invalid json", gin.H{"err": err.Error()}))
+		return
+	}
+	req.Site = strings.ToLower(strings.TrimSpace(req.Site))
+	req.Date = strings.TrimSpace(req.Date)
+	if req.Site == "" || req.Date == "" {
+		c.JSON(http.StatusBadRequest, errJSON("BadRequest", "site and date required", nil))
+		return
+	}
+	if strings.TrimSpace(req.AudioBucket) == "" || strings.TrimSpace(req.AudioPrefix) == "" ||
+		strings.TrimSpace(req.PLCBucket) == "" || strings.TrimSpace(req.PLCPrefix) == "" {
+		c.JSON(http.StatusBadRequest, errJSON("BadRequest", "audio_bucket, audio_prefix, plc_bucket, and plc_prefix required", nil))
+		return
+	}
+	createdBy := analyticsCreatedBy(c)
+	var (
+		job analytics.Job
+		err error
+	)
+	if a.Runner != nil {
+		job, err = a.Runner.EnqueueAudioAlignPLC(c.Request.Context(), req, createdBy)
+	} else {
+		job, err = a.Store.CreateJob(c.Request.Context(), analytics.JobTypeAudioAlignPLC, req.Site, createdBy, req)
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, errJSON("Internal", "create analytics job failed", gin.H{"err": err.Error()}))
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{
+		"job":        job,
+		"queued":     a.Runner != nil,
+		"next_step":  "poll job_status until completed",
 		"job_status": "/api/v1/analytics/jobs/" + job.ID,
 	})
 }

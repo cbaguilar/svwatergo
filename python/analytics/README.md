@@ -18,16 +18,29 @@ Included wrapper CLIs:
 - `audio_s3_copy_manifest.py` (copy objects to derived start-labeled/day-partitioned prefix)
 - `digital_twin_sim.py` (simulate treatment twin trajectories to CSV/JSON)
 
-## Current status
+## Production entrypoints
 
-This is a code import + API scaffolding phase. The Go backend (`/api/v1/analytics/*`)
-currently accepts analytics job requests and stores them in an in-memory job registry,
-but does not yet execute Python jobs.
+- `worker_main.py` — JSON-spec job worker invoked by the Go analytics runner. Supports
+  `feature_engineering`, `pca`, `audio_align_plc`, and `audio_inference` jobs.
+- `inference_service.py` — warm HTTP model-serving process used when
+  `ANALYTICS_INFERENCE_SERVICE_URL` is configured on the Go API.
+- `audio_inference.py` — shared audio inference job implementation used by both the worker
+  and the HTTP service, with model-bundle caching.
+- `job_utils.py` — shared JSON/artifact helpers for job payloads.
+
+The Go API (`/api/v1/analytics/*`) is the control plane for job creation, validation, and
+polling; Python executes jobs and writes artifacts under `ANALYTICS_ARTIFACTS_ROOT`.
+
+## Tests
+
+```bash
+~/.venvs/svwatergo/bin/python -m unittest discover -s python/tests -v
+```
 
 ## Productionization plan (short)
 
-1. Add a Python worker entrypoint that accepts a JSON job spec.
-2. Refactor `window_features.pipeline` to expose a pure `DataFrame -> features` function.
+1. [x] Add a Python worker entrypoint that accepts a JSON job spec.
+2. [ ] Refactor `window_features.pipeline` to expose a pure `DataFrame -> features` function.
 3. Keep plotting out of worker execution paths.
 4. Store artifacts in local cache first, then promote to S3.
 5. Expose artifact metadata and presigned S3 downloads from `svwatergo`.

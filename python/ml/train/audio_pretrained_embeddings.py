@@ -9,7 +9,13 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
-from .audio_pca_svm import _attach_split_labels, _coerce_target, _normalize_split_value
+from .common import (
+    attach_split_labels as _attach_split_labels,
+    coerce_audio_path_column as _coerce_audio_path_column,
+    coerce_target as _coerce_target,
+    normalize_split_value as _normalize_split_value,
+    resolve_state_unknown_col as _resolve_state_unknown_col,
+)
 
 try:
     from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score
@@ -25,25 +31,6 @@ class AudioPretrainedEmbeddingResult:
     metrics_path: Path
     frozen_head_path: Path
     finetuned_head_path: Optional[Path]
-
-
-def _resolve_state_unknown_col(columns: Sequence[Any], requested: str) -> Optional[str]:
-    cols = [str(c) for c in columns]
-    req = str(requested or "").strip()
-    cands: List[str] = []
-    for x in (req, "state_unknown", "state__unknown", "unknown_state", "stateunknown"):
-        xs = str(x).strip()
-        if xs and xs not in cands:
-            cands.append(xs)
-    for cand in cands:
-        if cand in cols:
-            return cand
-    lower_to_col = {c.lower(): c for c in cols}
-    for cand in cands:
-        hit = lower_to_col.get(cand.lower())
-        if hit:
-            return hit
-    return None
 
 
 def load_frozen_pretrained_embedding_head(model_path: Path) -> Dict[str, Any]:
@@ -337,23 +324,6 @@ def _unfreeze_last_n_modules(model, n_modules: int) -> List[str]:
     return names
 
 
-def _coerce_audio_path_column(df: pd.DataFrame, audio_path_col: str) -> pd.Series:
-    c = str(audio_path_col).strip()
-    if c and c in df.columns:
-        s = df[c].astype("string")
-    else:
-        fallback = next((k for k in ("segment_path", "audio_path", "wav_path", "path") if k in df.columns), None)
-        if fallback is None:
-            raise ValueError(
-                "No audio path column found. Pass --audio-path-col and ensure dataset has path strings."
-            )
-        s = df[fallback].astype("string")
-    mask = s.notna() & (s.astype(str).str.len() > 0)
-    if int(mask.sum()) <= 0:
-        raise ValueError("No non-empty audio paths in dataset")
-    return s.astype(str)
-
-
 def fit_audio_pretrained_embedding_experiment(
     df: pd.DataFrame,
     out_dir: Path,
@@ -408,7 +378,7 @@ def fit_audio_pretrained_embedding_experiment(
     y2 = np.asarray(y[np.asarray(keep_mask.to_numpy(), dtype=bool)])
     split2 = split_norm.loc[keep_mask].reset_index(drop=True)
 
-    path_ser = _coerce_audio_path_column(df2, audio_path_col)
+    path_ser = _coerce_audio_path_column(df2, audio_path_col, require_all=False)
     idx_all = np.arange(len(df2), dtype=np.int64)
     idx_train = idx_all[split2.to_numpy() == "train"]
     idx_test = idx_all[split2.to_numpy() == "test"]

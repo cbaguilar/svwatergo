@@ -11,36 +11,17 @@ import pandas as pd
 from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
 
+from ..train.common import (
+    load_mels_from_manifest_rows as _load_mels_from_manifest_rows,
+    sample_rows as _sample_rows,
+)
+
 
 @dataclass(frozen=True)
 class PCAResult:
     points_path: Path
     model_path: Path
     meta_path: Path
-
-
-def _sample_rows(df: pd.DataFrame, limit: int, mode: str) -> pd.DataFrame:
-    if limit <= 0 or limit >= len(df):
-        return df
-    if mode == "random":
-        return df.sample(n=limit, random_state=42)
-    return df.head(limit)
-
-
-def _load_mels_from_manifest_rows(df: pd.DataFrame) -> np.ndarray:
-    if "mel_shard_path" not in df.columns or "mel_shard_local_index" not in df.columns:
-        raise ValueError("Manifest missing mel_shard_path or mel_shard_local_index")
-    grouped = df.groupby("mel_shard_path", sort=False)
-    chunks = []
-    for shard_path, g in grouped:
-        z = np.load(shard_path)
-        mel = z["mel"]
-        idx = g["mel_shard_local_index"].astype(int).to_numpy()
-        chunks.append(mel[idx])
-    X = np.concatenate(chunks, axis=0)
-    if X.ndim != 3:
-        raise ValueError(f"Expected 3D mel tensor, got {X.shape}")
-    return X
 
 
 def pca_from_mel_df(

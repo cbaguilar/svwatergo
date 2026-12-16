@@ -20,6 +20,13 @@ from .audio_pca_svm import (
 )
 from .audio_model_minicnn import build_tiny_cnn_model
 from .audio_model_resnet import build_small_resnet_model
+from .common import (
+    build_stratify_labels as _build_stratify_labels,
+    load_mels_from_manifest_rows as _load_mels_from_manifest_rows,
+    normalize_primary_class_alias as _normalize_primary_class_alias,
+    oversample_train_indices as _oversample_train_indices,
+    resolve_state_unknown_col as _resolve_state_unknown_col,
+)
 
 try:
     from sklearn.decomposition import PCA
@@ -69,25 +76,6 @@ def _select_device(torch):
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-def _resolve_state_unknown_col(columns: Sequence[Any], requested: str) -> Optional[str]:
-    cols = [str(c) for c in columns]
-    req = str(requested or "").strip()
-    cands: List[str] = []
-    for x in (req, "state_unknown", "state__unknown", "unknown_state", "stateunknown"):
-        xs = str(x).strip()
-        if xs and xs not in cands:
-            cands.append(xs)
-    for cand in cands:
-        if cand in cols:
-            return cand
-    lower_to_col = {c.lower(): c for c in cols}
-    for cand in cands:
-        hit = lower_to_col.get(cand.lower())
-        if hit:
-            return hit
-    return None
-
-
 def _balanced_loss_kwargs(
     *,
     torch,
@@ -125,23 +113,6 @@ def _move_loss_kwargs_to_device(loss_kwargs: Dict[str, Any], device) -> Dict[str
         else:
             out[k] = v
     return out
-
-
-def _load_mels_from_manifest_rows(df: pd.DataFrame) -> np.ndarray:
-    grouped = df.groupby("mel_shard_path", sort=False)
-    chunks = []
-    for shard_path, g in grouped:
-        z = np.load(str(shard_path))
-        key = "mel" if "mel" in z.files else z.files[0]
-        mel = z[key]
-        idx = g["mel_shard_local_index"].astype(int).to_numpy()
-        chunks.append(mel[idx])
-    if not chunks:
-        raise ValueError("No mel chunks loaded from dataset rows.")
-    X = np.concatenate(chunks, axis=0)
-    if X.ndim != 3:
-        raise ValueError(f"Expected 3D mel tensor, got {X.shape}")
-    return X
 
 
 def _cmvn_per_clip_per_freq(X_mel: np.ndarray, *, eps: float = 1e-6) -> np.ndarray:
@@ -403,89 +374,6 @@ def _binary_prf(yt: np.ndarray, yp: np.ndarray) -> Dict[str, float]:
     rec = float(tp / (tp + fn)) if (tp + fn) > 0 else 0.0
     f1 = float((2.0 * prec * rec) / (prec + rec)) if (prec + rec) > 0 else 0.0
     return {"precision": prec, "recall": rec, "f1": f1}
-
-
-def _normalize_primary_class_alias(v: str) -> str:
-    return str(v).strip()
-
-
-def _build_stratify_labels(
-    *,
-    df: pd.DataFrame,
-    y: np.ndarray,
-    task: str,
-    split_stratify_col: str,
-) -> Optional[np.ndarray]:
-    col = str(split_stratify_col or "").strip()
-    if col and col in df.columns:
-        s = df[col].astype("string")
-        if int(s.notna().sum()) == len(df):
-            vals = s.astype(str).to_numpy()
-            counts = pd.Series(vals).value_counts(dropna=False)
-            if len(counts) > 1 and int(counts.min()) >= 2:
-                return vals
-    if task in ("multilabel", "multiregression"):
-        return None
-    y_vals = np.asarray(y)
-    counts = pd.Series(y_vals).value_counts(dropna=False)
-    if len(counts) > 1 and int(counts.min()) >= 2:
-        return y_vals
-    return None
-
-
-def _oversample_train_indices(
-    *,
-    df: pd.DataFrame,
-    idx_train: np.ndarray,
-    oversample_class_col: str,
-    oversample_classes: Optional[Sequence[str]],
-    oversample_multiplier: int,
-    random_state: int,
-) -> Tuple[np.ndarray, Dict[str, Any]]:
-    out: Dict[str, Any] = {
-        "enabled": False,
-        "class_col": str(oversample_class_col),
-        "classes": [],
-        "multiplier": int(oversample_multiplier),
-        "n_train_base": int(len(idx_train)),
-        "n_train_fit": int(len(idx_train)),
-        "n_added": 0,
-    }
-    if int(oversample_multiplier) <= 1 or not oversample_classes:
-        return idx_train, out
-
-    col = str(oversample_class_col).strip()
-    if not col:
-        raise ValueError("oversample_class_col cannot be empty when oversampling is enabled")
-    if col not in df.columns:
-        raise ValueError(f"Oversample class column not found: {col}")
-
-    classes_norm = [_normalize_primary_class_alias(c) for c in oversample_classes if str(c).strip()]
-    if not classes_norm:
-        return idx_train, out
-
-    s = df[col].astype("string").fillna("").astype(str)
-    train_class = s.iloc[idx_train].reset_index(drop=True)
-    add_idx: List[int] = []
-    for klass in classes_norm:
-        m = (train_class == str(klass)).to_numpy()
-        hit_idx = idx_train[m]
-        if len(hit_idx):
-            add_idx.extend(hit_idx.tolist() * (int(oversample_multiplier) - 1))
-
-    if not add_idx:
-        out["enabled"] = True
-        out["classes"] = classes_norm
-        return idx_train, out
-
-    fit_idx = np.concatenate([idx_train, np.asarray(add_idx, dtype=np.int64)], axis=0)
-    rng = np.random.default_rng(int(random_state))
-    rng.shuffle(fit_idx)
-    out["enabled"] = True
-    out["classes"] = classes_norm
-    out["n_train_fit"] = int(len(fit_idx))
-    out["n_added"] = int(len(fit_idx) - len(idx_train))
-    return fit_idx, out
 
 
 def _tune_binary_threshold(
