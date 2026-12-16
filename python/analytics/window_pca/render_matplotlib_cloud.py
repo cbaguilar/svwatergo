@@ -10,6 +10,8 @@ import pandas as pd
 from python.analytics.site_alias import alias_site_names
 from python.units import label_with_unit
 
+from python.analytics.shared.plotting import _state_label_for_value
+
 
 def _build_argparser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Noninteractive 3D matplotlib scatter from existing PCA point/voxel parquet.")
@@ -89,26 +91,6 @@ def _use_categorical_color(series: pd.Series, color_mode: str, categorical_max_u
         return True
     nunique = int(series.nunique(dropna=True))
     return 0 < nunique <= int(categorical_max_unique)
-
-
-def _state_label_for_value(col: str, value: object) -> str:
-    col_l = str(col).lower()
-    if not (col_l.startswith("state__") or col_l == "state"):
-        return alias_site_names(str(value))
-    try:
-        iv = int(float(value))
-    except Exception:
-        return alias_site_names(str(value))
-    labels = {
-        0: "0 RO Off",
-        1: "1 EStop Pressed",
-        2: "2 RO Running",
-        3: "3 Standby",
-        4: "4 Feed Flush",
-        5: "5 Permeate Flush",
-        8: "8 MMF Flush",
-    }
-    return labels.get(iv, alias_site_names(str(iv)))
 
 
 def main() -> None:

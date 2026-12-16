@@ -8,6 +8,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from python.analytics.shared.plotting import (
+    _axis_limits,
+    _is_categorical,
+)
+
 
 def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(
@@ -27,21 +32,6 @@ def _parse_args() -> argparse.Namespace:
     )
     p.add_argument("--categorical-max-unique", type=int, default=24)
     return p.parse_args()
-
-
-def _axis_limits(df: pd.DataFrame, cols: list[str], q0: float, q1: float):
-    x0, x1 = np.percentile(pd.to_numeric(df[cols[0]], errors="coerce").dropna(), [q0, q1])
-    y0, y1 = np.percentile(pd.to_numeric(df[cols[1]], errors="coerce").dropna(), [q0, q1])
-    if len(cols) >= 3:
-        z0, z1 = np.percentile(pd.to_numeric(df[cols[2]], errors="coerce").dropna(), [q0, q1])
-        return float(x0), float(x1), float(y0), float(y1), float(z0), float(z1)
-    return float(x0), float(x1), float(y0), float(y1), None, None
-
-
-def _is_categorical(series: pd.Series, categorical_max_unique: int) -> bool:
-    if not pd.api.types.is_numeric_dtype(series):
-        return True
-    return 0 < int(series.nunique(dropna=True)) <= int(categorical_max_unique)
 
 
 def _plot_panel(fig, ax, df: pd.DataFrame, xyz_cols: list[str], color_col: str, *, point_size: float, alpha: float, categorical_max_unique: int, title: str, limits) -> None:

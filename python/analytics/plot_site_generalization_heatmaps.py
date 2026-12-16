@@ -7,6 +7,11 @@ from typing import Dict, List, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
+from python.analytics.shared.plotting import (
+    _drop_all_na_axes,
+    _parse_label_map,
+)
+
 
 DEFAULT_METRICS = [
     "macro_f1",
@@ -16,17 +21,6 @@ DEFAULT_METRICS = [
     "f1__ropumprun_duty_target",
     "f1__wellpumprun_duty_target",
 ]
-
-
-def _parse_label_map(text: str) -> Dict[str, str]:
-    out: Dict[str, str] = {}
-    for part in str(text or "").split(","):
-        part = part.strip()
-        if not part or "=" not in part:
-            continue
-        k, v = part.split("=", 1)
-        out[k.strip()] = v.strip()
-    return out
 
 
 def _metric_title(metric: str) -> str:
@@ -58,12 +52,6 @@ def _pivot_metric(df: pd.DataFrame, metric: str, order: Sequence[str]) -> pd.Dat
     piv = df.pivot(index="train_domain", columns="eval_domain", values=metric)
     piv = piv.reindex(index=list(order), columns=list(order))
     return piv.astype(float)
-
-
-def _drop_all_na_axes(data: pd.DataFrame) -> pd.DataFrame:
-    keep_rows = ~data.isna().all(axis=1)
-    keep_cols = ~data.isna().all(axis=0)
-    return data.loc[keep_rows, keep_cols]
 
 
 def _draw_heatmap(

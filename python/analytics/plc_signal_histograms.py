@@ -22,6 +22,8 @@ import matplotlib.pyplot as plt
 from python.analytics.site_alias import alias_site_names
 from python.units import label_with_unit
 
+from python.analytics.shared.dates import _daterange, _parse_date
+
 
 DEFAULT_INCLUDE_REGEX = (
     r"flow",
@@ -128,17 +130,6 @@ def build_argparser() -> argparse.ArgumentParser:
     p.add_argument("--out-prefix", default=None, help="Output prefix")
     p.add_argument("--verbose", action="store_true")
     return p
-
-
-def _parse_date(s: str) -> dt.date:
-    return dt.date.fromisoformat(str(s))
-
-
-def _daterange(d0: dt.date, d1: dt.date) -> List[dt.date]:
-    if d1 < d0:
-        raise SystemExit("--date-to must be >= --date-from")
-    n = (d1 - d0).days
-    return [d0 + dt.timedelta(days=i) for i in range(n + 1)]
 
 
 def _sanitize(name: str) -> str:

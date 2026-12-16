@@ -10,6 +10,8 @@ from typing import List, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
+from python.analytics.shared.plc import _default_globs_plc as _default_globs
+
 
 def build_argparser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
@@ -82,12 +84,6 @@ def build_argparser() -> argparse.ArgumentParser:
         help="Skip PSD plot generation",
     )
     return p
-
-
-def _default_globs(input_globs: Optional[Sequence[str]]) -> List[str]:
-    if input_globs:
-        return list(input_globs)
-    return ["data/raw/plc/*/date=*/data.parquet"]
 
 
 def _site_from_path(path: Path) -> str:

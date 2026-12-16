@@ -11,6 +11,8 @@ import pandas as pd
 from matplotlib.colors import to_rgb
 from matplotlib.lines import Line2D
 
+from python.analytics.shared.plotting import _axis_limits
+
 
 ACTUATORS = (
     "ropumprun",
@@ -108,15 +110,6 @@ def _resolve_combo_series(df: pd.DataFrame, combo_col: str, actuators: list[str]
             raise SystemExit(f"missing state column: {state_col}")
         parts.append(_state_to_bit(df[state_col]))
     return pd.concat(parts, axis=1).agg("".join, axis=1).astype("string").astype(str)
-
-
-def _axis_limits(df: pd.DataFrame, cols: list[str], q0: float, q1: float):
-    x0, x1 = np.percentile(pd.to_numeric(df[cols[0]], errors="coerce").dropna(), [q0, q1])
-    y0, y1 = np.percentile(pd.to_numeric(df[cols[1]], errors="coerce").dropna(), [q0, q1])
-    if len(cols) >= 3:
-        z0, z1 = np.percentile(pd.to_numeric(df[cols[2]], errors="coerce").dropna(), [q0, q1])
-        return float(x0), float(x1), float(y0), float(y1), float(z0), float(z1)
-    return float(x0), float(x1), float(y0), float(y1), None, None
 
 
 def _apply_limits(ax, limits, projection: str) -> None:

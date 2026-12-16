@@ -12,6 +12,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
+from python.analytics.shared.plotting import _parse_label_map
+
 ACTUATORS = (
     "ropumprun",
     "wellpumprun",
@@ -45,17 +47,6 @@ def _infer_site_name(path: Path) -> str:
 
 def _parse_csv(text: str) -> List[str]:
     return [x.strip() for x in str(text or "").split(",") if x.strip()]
-
-
-def _parse_label_map(text: str) -> Dict[str, str]:
-    out: Dict[str, str] = {}
-    for part in str(text or "").split(","):
-        part = part.strip()
-        if not part or "=" not in part:
-            continue
-        k, v = part.split("=", 1)
-        out[k.strip()] = v.strip()
-    return out
 
 
 def _resolve_combo_col(df: pd.DataFrame, requested: str) -> str:

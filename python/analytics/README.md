@@ -29,6 +29,11 @@ Included wrapper CLIs:
 - `job_utils.py` — shared JSON/artifact helpers for job payloads.
 - `audio_datasets/` — refactored audio event/actuation dataset builders; legacy top-level
   builder scripts are compatibility shims around `event_builder.py` and `actuation_builder.py`.
+- `event_inspector/` — split event-window web inspector (`html.py`, `state.py`, `media.py`,
+  `server.py`); `inspect_event_windows_server.py` is a compatibility shim.
+- `window_pca/scalable/` — split scalable window-PCA pipeline (`core.py`, `plotting.py`,
+  `cli.py`); `window_pca/scalable_cli.py` is a compatibility shim.
+- `shared/` — shared date, PLC-path, and plotting/label helpers used across analytics scripts.
 - Audio inference now supports `pca_svm`, `tiny_cnn`, `pretrained_embedding_frozen_head`,
   and `pretrained_embedding_multitask` model kinds, with `auto|cpu|cuda|mps` device hints
   and model registry metadata (`model_kind`, `version`).

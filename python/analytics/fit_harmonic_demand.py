@@ -10,6 +10,11 @@ from typing import Dict, List, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
+from python.analytics.shared.plc import (
+    _default_globs_twin as _default_globs,
+    _expand,
+)
+
 
 def build_argparser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
@@ -47,17 +52,6 @@ def build_argparser() -> argparse.ArgumentParser:
     p.add_argument("--out-dir", default="data/derived/harmonic_demand")
     p.add_argument("--prefix", default=None)
     return p
-
-
-def _default_globs(globs: Sequence[str] | None) -> List[str]:
-    return list(globs) if globs else ["data/raw/plc/*/date=*/data.parquet"]
-
-
-def _expand(globs: Sequence[str]) -> List[Path]:
-    out: List[Path] = []
-    for g in globs:
-        out.extend(Path(p) for p in sorted(glob.glob(g, recursive=True)))
-    return sorted(set(out))
 
 
 def _site_from_path(path: Path) -> str:

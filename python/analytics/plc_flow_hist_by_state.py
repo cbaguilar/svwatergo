@@ -12,6 +12,8 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
+from python.analytics.shared.plc import _default_globs_plc as _default_globs
+
 DEFAULT_STATE_COLS = [
     "wellpumprun",
     "feedpumprun",
@@ -58,12 +60,6 @@ def build_argparser() -> argparse.ArgumentParser:
     p.add_argument("--prefix", default=None, help="Output file prefix")
     p.add_argument("--no-plot", action="store_true", help="Skip PNG histogram plots")
     return p
-
-
-def _default_globs(input_globs: Optional[Sequence[str]]) -> List[str]:
-    if input_globs:
-        return list(input_globs)
-    return ["data/raw/plc/*/date=*/data.parquet"]
 
 
 def _expand_glob_pattern(pattern: str) -> List[Path]:

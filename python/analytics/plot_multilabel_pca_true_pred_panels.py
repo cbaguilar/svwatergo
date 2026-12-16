@@ -8,6 +8,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from python.analytics.shared.plotting import _is_categorical
+
 
 def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(
@@ -49,12 +51,6 @@ def _axis_limits(
         z0, z1 = np.percentile(pd.to_numeric(df[cols[2]], errors="coerce").dropna(), [q0, q1])
         return float(x0), float(x1), float(y0), float(y1), float(z0), float(z1)
     return float(x0), float(x1), float(y0), float(y1), None, None
-
-
-def _is_categorical(series: pd.Series, categorical_max_unique: int) -> bool:
-    if not pd.api.types.is_numeric_dtype(series):
-        return True
-    return 0 < int(series.nunique(dropna=True)) <= int(categorical_max_unique)
 
 
 def _plot_panel(

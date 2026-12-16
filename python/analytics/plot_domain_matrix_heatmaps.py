@@ -7,6 +7,13 @@ from typing import Dict, List, Sequence
 import numpy as np
 import pandas as pd
 
+from python.analytics.shared.plotting import (
+    _apply_labels,
+    _drop_all_na_axes,
+    _parse_label_map,
+    _sanitize_label,
+)
+
 
 DEFAULT_LABEL_MAP = ",".join(
     [
@@ -26,44 +33,6 @@ DEFAULT_LABEL_MAP = ",".join(
 )
 
 
-def _parse_label_map(text: str) -> Dict[str, str]:
-    out: Dict[str, str] = {}
-    for part in str(text or "").split(","):
-        part = part.strip()
-        if not part or "=" not in part:
-            continue
-        k, v = part.split("=", 1)
-        out[k.strip()] = v.strip()
-    return out
-
-
-def _sanitize_label(text: str) -> str:
-    s = str(text)
-    replacements = [
-        ("pryor_farms", "Site C"),
-        ("pryorfarm", "Site C"),
-        ("pryor farms", "Site C"),
-        ("santa_teresa", "Site B"),
-        ("santateresa", "Site B"),
-        ("santa teresa", "Site B"),
-        ("bluerock", "Site A"),
-    ]
-    lower = s.lower()
-    for old, new in replacements:
-        if old in lower:
-            idx = lower.find(old)
-            s = s[:idx] + new + s[idx + len(old) :]
-            lower = s.lower()
-    return s
-
-
-def _apply_labels(df: pd.DataFrame, *, train_col: str, eval_col: str, label_map: Dict[str, str]) -> pd.DataFrame:
-    out = df.copy()
-    out[train_col] = out[train_col].astype(str).map(lambda x: _sanitize_label(label_map.get(x, x)))
-    out[eval_col] = out[eval_col].astype(str).map(lambda x: _sanitize_label(label_map.get(x, x)))
-    return out
-
-
 def _ordered_domains(df: pd.DataFrame, *, train_col: str, eval_col: str) -> List[str]:
     raw = sorted(set(df[train_col].astype(str)).union(df[eval_col].astype(str)), key=lambda x: str(x).lower())
     for special in ("Pooled Train", "all_sites"):
@@ -78,12 +47,6 @@ def _pivot_metric(df: pd.DataFrame, *, train_col: str, eval_col: str, metric: st
     piv = work.pivot(index=train_col, columns=eval_col, values=metric)
     piv = piv.reindex(index=list(order), columns=list(order))
     return piv.astype(float)
-
-
-def _drop_all_na_axes(data: pd.DataFrame) -> pd.DataFrame:
-    keep_rows = ~data.isna().all(axis=1)
-    keep_cols = ~data.isna().all(axis=0)
-    return data.loc[keep_rows, keep_cols]
 
 
 def _metric_title(metric: str) -> str:
