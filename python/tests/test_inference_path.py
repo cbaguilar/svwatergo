@@ -16,7 +16,7 @@ from python.analytics.audio_inference import (
     _run_audio_inference_one,
 )
 from python.analytics.inference_service import _reconstruct_naive_linear
-from python.ml.train.audio_pca_svm import predict_audio_pca_svm_from_bundle
+from python.ml.audio.pca_svm import predict_audio_pca_svm_from_bundle
 
 
 class InferencePathTest(unittest.TestCase):

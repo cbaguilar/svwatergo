@@ -3,11 +3,20 @@
 This folder is a new, generalizable ML pipeline for datasets, features, training, and inference.
 
 ## Layout
+- `audio/` New audio ML package:
+  - `dataset.py`, `targets.py`, `features.py` — datasets, splits, target coercion, feature selection.
+  - `preprocessing.py` — mel loading/resizing/normalization shared by inference paths.
+  - `metrics.py` — classification metrics, threshold tuning, confusion summaries.
+  - `pca_svm.py` — PCA+SVM training/inference.
+  - `tiny_cnn/` — split Tiny-CNN/ResNet package (`models.py`, `inference.py`, `trainer.py`).
+  - `pann.py`, `embeddings.py` — PANNs backend, frozen MLP head training/inference.
+  - `multitask/` — multi-task embedding MLP package (`models.py`, `data.py`, `metrics.py`, `losses.py`, `trainer.py`).
+  - `results.py` — result dataclasses.
 - `registry/` Dataset registry (YAML for now).
 - `ingest/` Manifest creation helpers.
 - `features/` Feature extraction (audio mel implemented).
 - `analysis/` PCA helpers.
-- `train/` Labeled dataset build + model training/inference; shared dataset helpers live in `train/common.py`.
+- `train/` Legacy import-compatible shims (new code should import from `ml.audio.*`) plus PLC dataset/timeseries modules.
 - `cli/` Thin CLI wrappers around library functions.
 
 ## Tests

@@ -8,11 +8,9 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 import pandas as pd
 
-from ..train.audio_pretrained_embedding_multitask import (
-    AudioPretrainedEmbeddingMultitaskModelFactory,
-    _coerce_binary_targets,
-)
-from ..train.audio_pca_svm import _coerce_target
+from ..audio.multitask.data import _coerce_binary_targets
+from ..audio.multitask.models import AudioPretrainedEmbeddingMultitaskModelFactory
+from ..audio.targets import coerce_target as _coerce_target
 
 
 def _filter_df(

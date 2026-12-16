@@ -12,12 +12,12 @@ from typing import Any, Dict, List, Tuple
 import pandas as pd
 
 from python.ml.storage.s3 import get_s3_bytes, split_s3_uri
-from python.ml.train.audio_pca_svm import (
+from python.ml.audio.pca_svm import (
     load_audio_pca_svm_bundle,
     predict_audio_pca_svm,
     predict_audio_pca_svm_from_bundle,
 )
-from python.ml.train.audio_tiny_cnn import (
+from python.ml.audio.tiny_cnn import (
     load_audio_tiny_cnn_bundle,
     predict_audio_tiny_cnn,
     predict_audio_tiny_cnn_from_bundle,

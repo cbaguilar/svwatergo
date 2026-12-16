@@ -8,7 +8,7 @@ from typing import Any, Dict, List
 import numpy as np
 import pandas as pd
 
-from ..train.audio_pca_svm import _attach_split_labels, _normalize_split_value
+from ..audio.dataset import attach_split_labels as _attach_split_labels, normalize_split_value as _normalize_split_value
 from ..train.audio_pca_svm_plot import _render_feature_atlas, _select_feature_atlas_columns
 
 

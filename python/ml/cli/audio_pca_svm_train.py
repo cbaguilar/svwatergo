@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..train.audio_pca_svm import fit_audio_pca_svm
+from ..audio.pca_svm import fit_audio_pca_svm
 
 
 def main() -> int:

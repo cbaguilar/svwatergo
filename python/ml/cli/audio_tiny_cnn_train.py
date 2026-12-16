@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..train.audio_tiny_cnn import fit_audio_tiny_cnn
+from ..audio.tiny_cnn import fit_audio_tiny_cnn
 
 
 def main() -> int:

@@ -20,7 +20,7 @@ def _ensure_repo_on_syspath() -> None:
 
 _ensure_repo_on_syspath()
 
-from python.ml.train.audio_pca_svm import _attach_split_labels, _normalize_split_value
+from python.ml.audio.dataset import attach_split_labels as _attach_split_labels, normalize_split_value as _normalize_split_value
 
 
 def _downsample_indices(n: int, limit: int, random_state: int) -> np.ndarray:

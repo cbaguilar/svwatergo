@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..train.audio_pretrained_embeddings import fit_audio_pretrained_embedding_experiment
+from ..audio.embeddings import fit_audio_pretrained_embedding_experiment
 
 
 def main() -> int:

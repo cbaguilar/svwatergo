@@ -1,0 +1,484 @@
+"""Frozen PANNs embedding + MLP head training experiment."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+import pandas as pd
+
+try:
+    from sklearn.neural_network import MLPClassifier
+    from sklearn.preprocessing import StandardScaler
+except Exception as e:
+    raise RuntimeError("Missing scikit-learn. Install: pip install scikit-learn") from e
+
+from .dataset import (
+    attach_split_labels as _attach_split_labels,
+    coerce_audio_path_column as _coerce_audio_path_column,
+    normalize_split_value as _normalize_split_value,
+    resolve_state_unknown_col as _resolve_state_unknown_col,
+)
+from .metrics import (
+    simple_classification_metrics as _metrics_dict,
+    source_metrics as _metrics_by_source,
+)
+from .results import AudioPretrainedEmbeddingResult
+from .targets import coerce_target as _coerce_target
+from .pann import (
+    _PannsBackend,
+    _WaveDataset,
+    _load_waveform,
+    _unfreeze_last_n_modules,
+    extract_embeddings as _extract_embeddings,
+)
+
+def fit_audio_pretrained_embedding_experiment(
+    df: pd.DataFrame,
+    out_dir: Path,
+    *,
+    backend_name: str = "panns",
+    target_col: str = "primary_class",
+    task: str = "multiclass",
+    positive_label: str = "on",
+    split_manifest_df: Optional[pd.DataFrame] = None,
+    split_col: str = "split",
+    dataset_id_col: str = "sample_id",
+    split_manifest_id_col: str = "sample_id",
+    audio_path_col: str = "segment_path",
+    random_state: int = 42,
+    target_seconds: float = 10.0,
+    extract_batch_size: int = 16,
+    extract_num_workers: int = 0,
+    extract_log_every: int = 0,
+    frozen_hidden_sizes: str = "256,128",
+    frozen_max_iter: int = 200,
+    frozen_alpha: float = 1e-4,
+    run_partial_finetune: bool = True,
+    finetune_epochs: int = 5,
+    finetune_batch_size: int = 8,
+    finetune_num_workers: int = 0,
+    finetune_lr_head: float = 1e-3,
+    finetune_lr_backbone: float = 1e-5,
+    finetune_unfreeze_modules: int = 1,
+    finetune_amp: bool = True,
+    drop_state_unknown_train: bool = True,
+    state_unknown_col: str = "state_unknown",
+) -> AudioPretrainedEmbeddingResult:
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    df0, y, y_meta = _coerce_target(df, target_col=target_col, task=task, positive_label=positive_label)
+    df1, split_ser, split_source = _attach_split_labels(
+        df0,
+        split_manifest_df=split_manifest_df,
+        split_col=str(split_col),
+        dataset_id_col=str(dataset_id_col),
+        split_manifest_id_col=str(split_manifest_id_col),
+    )
+    if split_ser is None:
+        raise ValueError("Harness requires explicit split labels (train/test/val). Provide --split-manifest or split column.")
+
+    split_norm = split_ser.map(_normalize_split_value).astype("string")
+    keep_mask = split_norm.isin(["train", "test", "val"])
+    if int(keep_mask.sum()) <= 0:
+        raise ValueError("No rows mapped to train/test/val")
+
+    df2 = df1.loc[keep_mask].reset_index(drop=True)
+    y2 = np.asarray(y[np.asarray(keep_mask.to_numpy(), dtype=bool)])
+    split2 = split_norm.loc[keep_mask].reset_index(drop=True)
+
+    path_ser = _coerce_audio_path_column(df2, audio_path_col, require_all=False)
+    idx_all = np.arange(len(df2), dtype=np.int64)
+    idx_train = idx_all[split2.to_numpy() == "train"]
+    idx_test = idx_all[split2.to_numpy() == "test"]
+    idx_val = idx_all[split2.to_numpy() == "val"]
+    state_unknown_col_used: Optional[str] = None
+    if bool(drop_state_unknown_train):
+        suc_res = _resolve_state_unknown_col(df2.columns, str(state_unknown_col))
+        if suc_res is None:
+            print(
+                f"[state_filter] train_only requested col={state_unknown_col} not found; skipping unknown-state drop",
+                flush=True,
+            )
+        else:
+            state_unknown_col_used = str(suc_res)
+            su = pd.to_numeric(df2[suc_res], errors="coerce").fillna(0.0).to_numpy(dtype=np.float32)
+            keep_train = su[idx_train] < 0.5
+            before_train = int(len(idx_train))
+            idx_train = idx_train[keep_train]
+            print(
+                f"[state_filter] train_only drop_unknown col={suc_res} train_rows={len(idx_train)}/{before_train}",
+                flush=True,
+            )
+    if len(idx_train) < 2 or len(idx_test) < 1:
+        raise ValueError("Need non-empty train and test splits")
+
+    src_col = next((c for c in ("audio_source", "source_name", "source") if c in df2.columns), None)
+    src_series = (
+        df2[src_col].astype("string").fillna("unknown")
+        if src_col is not None
+        else pd.Series(["unknown"] * len(df2), dtype="string")
+    )
+
+    backend_key = str(backend_name).strip().lower()
+    if backend_key != "panns":
+        raise ValueError("Only backend='panns' is implemented in this harness version")
+    backend = _PannsBackend(device="cuda")
+    print(
+        f"[backend] panns sample_rate={backend.sample_rate} "
+        f"extract_batch_size={int(extract_batch_size)} extract_num_workers={int(extract_num_workers)}",
+        flush=True,
+    )
+
+    emb_cache = out_dir / "embeddings_panns.npz"
+    if emb_cache.exists():
+        z = np.load(str(emb_cache))
+        X_emb = np.asarray(z["embeddings"], dtype=np.float32)
+        print(f"[embed] cache hit -> {emb_cache} shape={tuple(X_emb.shape)}", flush=True)
+    else:
+        print(f"[embed] cache miss -> extracting {len(path_ser)} clips", flush=True)
+        X_emb = _extract_embeddings(
+            backend=backend,
+            paths=path_ser.tolist(),
+            batch_size=int(extract_batch_size),
+            target_seconds=float(target_seconds),
+            num_workers=int(extract_num_workers),
+            log_every=int(extract_log_every),
+        )
+        np.savez_compressed(str(emb_cache), embeddings=X_emb)
+        print(f"[embed] saved cache -> {emb_cache} shape={tuple(X_emb.shape)}", flush=True)
+
+    h = [int(x.strip()) for x in str(frozen_hidden_sizes).split(",") if x.strip()]
+    scaler = StandardScaler()
+    X_tr = scaler.fit_transform(X_emb[idx_train])
+    X_te = scaler.transform(X_emb[idx_test])
+    X_va = scaler.transform(X_emb[idx_val]) if len(idx_val) else np.zeros((0, X_emb.shape[1]), dtype=np.float32)
+
+    clf = MLPClassifier(
+        hidden_layer_sizes=tuple(h) if h else (256, 128),
+        activation="relu",
+        alpha=float(frozen_alpha),
+        max_iter=int(frozen_max_iter),
+        random_state=int(random_state),
+        early_stopping=True,
+        n_iter_no_change=10,
+        validation_fraction=0.1,
+    )
+    clf.fit(X_tr, y2[idx_train])
+
+    y_pred_all = np.zeros((len(df2),), dtype=np.int64)
+    y_pred_all[idx_train] = clf.predict(X_tr)
+    y_pred_all[idx_test] = clf.predict(X_te)
+    if len(idx_val):
+        y_pred_all[idx_val] = clf.predict(X_va)
+
+    labels = sorted(np.unique(y2).astype(int).tolist())
+    frozen_metrics = {
+        "train": _metrics_dict(y2[idx_train], y_pred_all[idx_train], task=task),
+        "test": _metrics_dict(y2[idx_test], y_pred_all[idx_test], task=task),
+        "val": _metrics_dict(y2[idx_val], y_pred_all[idx_val], task=task) if len(idx_val) else {},
+        "by_source": {
+            "train": _metrics_by_source(
+                y_true_all=y2,
+                y_pred_all=y_pred_all,
+                source_all=src_series,
+                idx=idx_train,
+                task=task,
+                labels=labels,
+            ),
+            "test": _metrics_by_source(
+                y_true_all=y2,
+                y_pred_all=y_pred_all,
+                source_all=src_series,
+                idx=idx_test,
+                task=task,
+                labels=labels,
+            ),
+            "val": _metrics_by_source(
+                y_true_all=y2,
+                y_pred_all=y_pred_all,
+                source_all=src_series,
+                idx=idx_val,
+                task=task,
+                labels=labels,
+            )
+            if len(idx_val)
+            else {},
+        },
+    }
+
+    frozen_head_path = out_dir / "frozen_mlp_head.joblib"
+    try:
+        import joblib  # type: ignore
+
+        joblib.dump(
+            {
+                "scaler": scaler,
+                "classifier": clf,
+                "task": task,
+                "target_col": target_col,
+                "y_meta": y_meta,
+                "backend": "panns",
+                "sample_rate": int(backend.sample_rate),
+                "target_seconds": float(target_seconds),
+                "emb_cache": str(emb_cache),
+            },
+            str(frozen_head_path),
+        )
+    except Exception as e:
+        raise RuntimeError("Failed to save frozen head artifact") from e
+
+    finetuned_head_path: Optional[Path] = None
+    finetune_metrics: Dict[str, Any] = {"status": "skipped"}
+
+    if bool(run_partial_finetune):
+        if not backend.supports_finetune():
+            finetune_metrics = {
+                "status": "unavailable",
+                "reason": "PANNs wrapper does not expose trainable model in this environment.",
+            }
+        else:
+            try:
+                import torch  # type: ignore
+                import torch.nn as nn  # type: ignore
+                from torch.utils.data import DataLoader, Dataset  # type: ignore
+            except Exception as e:
+                raise RuntimeError("Partial fine-tune requires torch. Install: pip install torch") from e
+
+            class _TorchWaveDataset(Dataset):
+                def __init__(self, base_ds: _WaveDataset):
+                    self.base = base_ds
+
+                def __len__(self):
+                    return len(self.base)
+
+                def __getitem__(self, idx: int):
+                    x, yv = self.base[idx]
+                    return torch.from_numpy(x), torch.tensor(yv, dtype=torch.long)
+
+            model_backbone = backend.model_for_finetune()
+            model_backbone.train()
+            unfrozen = _unfreeze_last_n_modules(model_backbone, int(finetune_unfreeze_modules))
+
+            # Probe embedding dim.
+            with torch.no_grad():
+                dummy = torch.zeros((1, int(round(float(target_seconds) * backend.sample_rate))), dtype=torch.float32)
+                out_probe = model_backbone(dummy)
+                if isinstance(out_probe, dict):
+                    emb_probe = out_probe.get("embedding", None)
+                elif isinstance(out_probe, (tuple, list)) and len(out_probe) >= 2:
+                    emb_probe = out_probe[1]
+                else:
+                    emb_probe = None
+                if emb_probe is None:
+                    raise RuntimeError(
+                        "Could not obtain embedding tensor from PANNs model output for fine-tune."
+                    )
+                if emb_probe.ndim > 2:
+                    emb_probe = emb_probe.reshape(emb_probe.shape[0], -1)
+                emb_dim = int(emb_probe.shape[1])
+
+            n_classes = int(len(np.unique(y2)))
+            head = nn.Linear(emb_dim, n_classes)
+
+            device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+            model_backbone = model_backbone.to(device)
+            head = head.to(device)
+            use_amp = bool(finetune_amp) and (device.type == "cuda")
+            if use_amp:
+                scaler = torch.amp.GradScaler("cuda", enabled=True)
+            else:
+                scaler = torch.amp.GradScaler("cuda", enabled=False)
+            print(
+                f"[finetune] device={device} amp={use_amp} "
+                f"batch_size={int(finetune_batch_size)} num_workers={int(finetune_num_workers)}",
+                flush=True,
+            )
+
+            train_ds = _WaveDataset(
+                [path_ser.iloc[i] for i in idx_train],
+                y2[idx_train],
+                target_sr=backend.sample_rate,
+                target_seconds=float(target_seconds),
+            )
+            test_ds = _WaveDataset(
+                [path_ser.iloc[i] for i in idx_test],
+                y2[idx_test],
+                target_sr=backend.sample_rate,
+                target_seconds=float(target_seconds),
+            )
+            val_ds = _WaveDataset(
+                [path_ser.iloc[i] for i in idx_val],
+                y2[idx_val],
+                target_sr=backend.sample_rate,
+                target_seconds=float(target_seconds),
+            )
+
+            dl_workers = max(0, int(finetune_num_workers))
+            dl_kwargs: Dict[str, Any] = {
+                "num_workers": dl_workers,
+                "pin_memory": (device.type == "cuda"),
+            }
+            if dl_workers > 0:
+                dl_kwargs["persistent_workers"] = True
+            train_dl = DataLoader(_TorchWaveDataset(train_ds), batch_size=int(finetune_batch_size), shuffle=True, **dl_kwargs)
+            test_dl = DataLoader(_TorchWaveDataset(test_ds), batch_size=int(finetune_batch_size), shuffle=False, **dl_kwargs)
+            val_dl = DataLoader(_TorchWaveDataset(val_ds), batch_size=int(finetune_batch_size), shuffle=False, **dl_kwargs)
+
+            # Head gets higher LR; partially-unfrozen backbone gets low LR.
+            bb_params = [p for p in model_backbone.parameters() if p.requires_grad]
+            params = []
+            if bb_params:
+                params.append({"params": bb_params, "lr": float(finetune_lr_backbone)})
+            params.append({"params": list(head.parameters()), "lr": float(finetune_lr_head)})
+            optim = torch.optim.AdamW(params, weight_decay=1e-4)
+            criterion = nn.CrossEntropyLoss()
+
+            def _forward_emb(xb):
+                out = model_backbone(xb)
+                if isinstance(out, dict):
+                    emb = out.get("embedding", None)
+                elif isinstance(out, (tuple, list)) and len(out) >= 2:
+                    emb = out[1]
+                else:
+                    emb = None
+                if emb is None:
+                    raise RuntimeError("Fine-tune forward failed: missing embedding in model output")
+                if emb.ndim > 2:
+                    emb = emb.reshape(emb.shape[0], -1)
+                return emb
+
+            for _ep in range(int(finetune_epochs)):
+                model_backbone.train()
+                head.train()
+                ep_loss_sum = 0.0
+                ep_rows = 0
+                n_skipped = 0
+                for xb, yb in train_dl:
+                    xb = xb.to(device, non_blocking=True)
+                    yb = yb.to(device, non_blocking=True)
+                    optim.zero_grad(set_to_none=True)
+                    with torch.amp.autocast(device_type="cuda", enabled=use_amp):
+                        emb = _forward_emb(xb)
+                        logits = head(emb)
+                        loss = criterion(logits, yb)
+                    if not torch.isfinite(loss):
+                        n_skipped += 1
+                        continue
+                    scaler.scale(loss).backward()
+                    scaler.unscale_(optim)
+                    torch.nn.utils.clip_grad_norm_(head.parameters(), max_norm=1.0)
+                    if bb_params:
+                        torch.nn.utils.clip_grad_norm_(bb_params, max_norm=1.0)
+                    scaler.step(optim)
+                    scaler.update()
+                    bsz = int(yb.shape[0])
+                    ep_loss_sum += float(loss.detach().cpu().item()) * bsz
+                    ep_rows += bsz
+                avg_loss = float(ep_loss_sum / max(1, ep_rows))
+                print(
+                    f"[finetune][epoch {_ep + 1:03d}/{int(finetune_epochs)}] loss={avg_loss:.6f} skipped={n_skipped}",
+                    flush=True,
+                )
+
+            def _pred(dl) -> np.ndarray:
+                model_backbone.eval()
+                head.eval()
+                outp: List[np.ndarray] = []
+                with torch.no_grad():
+                    for xb, _yb in dl:
+                        xb = xb.to(device, non_blocking=True)
+                        emb = _forward_emb(xb)
+                        logits = head(emb)
+                        yp = torch.argmax(logits, dim=1).cpu().numpy().astype(np.int64)
+                        outp.append(yp)
+                if not outp:
+                    return np.zeros((0,), dtype=np.int64)
+                return np.concatenate(outp, axis=0)
+
+            yp_tr = _pred(train_dl)
+            yp_te = _pred(test_dl)
+            yp_va = _pred(val_dl) if len(idx_val) else np.zeros((0,), dtype=np.int64)
+
+            y_pred_ft_all = np.zeros((len(df2),), dtype=np.int64)
+            y_pred_ft_all[idx_train] = yp_tr
+            y_pred_ft_all[idx_test] = yp_te
+            if len(idx_val):
+                y_pred_ft_all[idx_val] = yp_va
+
+            finetune_metrics = {
+                "status": "ok",
+                "unfrozen_modules": unfrozen,
+                "train": _metrics_dict(y2[idx_train], y_pred_ft_all[idx_train], task=task),
+                "test": _metrics_dict(y2[idx_test], y_pred_ft_all[idx_test], task=task),
+                "val": _metrics_dict(y2[idx_val], y_pred_ft_all[idx_val], task=task) if len(idx_val) else {},
+                "by_source": {
+                    "train": _metrics_by_source(
+                        y_true_all=y2,
+                        y_pred_all=y_pred_ft_all,
+                        source_all=src_series,
+                        idx=idx_train,
+                        task=task,
+                        labels=labels,
+                    ),
+                    "test": _metrics_by_source(
+                        y_true_all=y2,
+                        y_pred_all=y_pred_ft_all,
+                        source_all=src_series,
+                        idx=idx_test,
+                        task=task,
+                        labels=labels,
+                    ),
+                    "val": _metrics_by_source(
+                        y_true_all=y2,
+                        y_pred_all=y_pred_ft_all,
+                        source_all=src_series,
+                        idx=idx_val,
+                        task=task,
+                        labels=labels,
+                    )
+                    if len(idx_val)
+                    else {},
+                },
+            }
+
+            finetuned_head_path = out_dir / "partial_finetune_head.pt"
+            torch.save(
+                {
+                    "head_state_dict": head.state_dict(),
+                    "n_classes": int(n_classes),
+                    "backend": "panns",
+                    "target_seconds": float(target_seconds),
+                    "sample_rate": int(backend.sample_rate),
+                },
+                str(finetuned_head_path),
+            )
+
+    metrics = {
+        "backend": backend_name,
+        "task": task,
+        "target_col": target_col,
+        "split_source": split_source,
+        "n_rows": int(len(df2)),
+        "n_train": int(len(idx_train)),
+        "n_test": int(len(idx_test)),
+        "n_val": int(len(idx_val)),
+        "class_map": y_meta.get("classes", None),
+        "frozen_mlp": frozen_metrics,
+        "partial_finetune": finetune_metrics,
+        "train_filter": {
+            "drop_state_unknown_train": bool(drop_state_unknown_train),
+            "state_unknown_col": (str(state_unknown_col_used) if state_unknown_col_used else None),
+        },
+    }
+
+    metrics_path = out_dir / "audio_pretrained_embedding_metrics.json"
+    metrics_path.write_text(json.dumps(metrics, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    return AudioPretrainedEmbeddingResult(
+        out_dir=out_dir,
+        metrics_path=metrics_path,
+        frozen_head_path=frozen_head_path,
+        finetuned_head_path=finetuned_head_path,
+    )

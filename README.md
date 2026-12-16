@@ -6,7 +6,7 @@ A Go rewrite of the Salinas Valley Distributed water project with an emphasis on
 
 - `cmd/`, `internal/`, `pkg/` — Go API, ingestion, auth, audio/analytics control plane.
 - `frontend/svwaternet/` — React/CoreUI dashboard.
-- `python/ml/` — shared ML pipeline: ingestion, features, training, model bundles, CLI wrappers.
+- `python/ml/` — shared ML pipeline; clean audio model code in `python/ml/audio/` with `python/ml/train/` legacy shims.
 - `python/analytics/` — analytics job worker, warm audio inference service, feature/PCA libraries, research CLIs.
 - `python/tests/` — Python test suite.
 - `scripts/` — operational and research sweep scripts.

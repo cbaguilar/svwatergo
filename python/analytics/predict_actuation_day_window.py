@@ -14,11 +14,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from python.ml.train.audio_pca_svm import _coerce_target
-from python.ml.train.audio_pretrained_embedding_multitask import (
-    AudioPretrainedEmbeddingMultitaskModelFactory,
-    _coerce_binary_targets,
-)
+from python.ml.audio.targets import coerce_target as _coerce_target
+from python.ml.audio.multitask.data import _coerce_binary_targets
+from python.ml.audio.multitask.models import AudioPretrainedEmbeddingMultitaskModelFactory
 
 
 DEFAULT_TARGET_COLS = [

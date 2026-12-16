@@ -4,8 +4,8 @@ import argparse
 import json
 from pathlib import Path
 
-from ..train.audio_pca_svm import predict_audio_pca_svm
-from ..train.audio_tiny_cnn import predict_audio_tiny_cnn
+from ..audio.pca_svm import predict_audio_pca_svm
+from ..audio.tiny_cnn import predict_audio_tiny_cnn
 
 
 def main() -> int:

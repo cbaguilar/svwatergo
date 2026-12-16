@@ -10,7 +10,7 @@ import pandas as pd
 
 from python.analytics.site_alias import alias_site_names
 from python.units import label_with_unit
-from ..train.audio_pca_svm import _attach_split_labels, _normalize_split_value
+from ..audio.dataset import attach_split_labels as _attach_split_labels, normalize_split_value as _normalize_split_value
 
 
 def _downsample_indices(n: int, limit: int, random_state: int) -> np.ndarray:
