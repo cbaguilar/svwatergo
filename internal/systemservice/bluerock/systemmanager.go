@@ -1,6 +1,7 @@
 package bluerock
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"time"
@@ -42,6 +43,24 @@ func (b *BluerockManager) GetLatest() (map[string]interface{}, error) {
 		return nil, fmt.Errorf("StructToMap failed: %w", err)
 	}
 	return m, nil
+}
+
+func (b *BluerockManager) GetLatestContext(ctx context.Context) (map[string]interface{}, error) {
+	store, ok := b.DB.(interface {
+		GetLatestContext(context.Context) (BluerockState, error)
+	})
+	if !ok {
+		return b.GetLatest()
+	}
+	latest, err := store.GetLatestContext(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get latest Bluerock state: %w", err)
+	}
+	result, err := util.StructToMap(latest)
+	if err != nil {
+		return nil, fmt.Errorf("StructToMap failed: %w", err)
+	}
+	return result, nil
 }
 
 func (b *BluerockManager) SaveData(rawData []byte) error { //unmarshal rawData into raw

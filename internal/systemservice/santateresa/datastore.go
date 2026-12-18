@@ -1,6 +1,7 @@
 package santateresa
 
 import (
+	"context"
 	"time"
 
 	"github.com/cbaguilar/svwatergo/internal/database"
@@ -37,6 +38,14 @@ func (s *SantaTeresaDBStore) SaveState(st *SantaTeresaState) error {
 func (s *SantaTeresaDBStore) GetLatest() (SantaTeresaState, error) {
 	var out SantaTeresaState
 	if err := s.Store.GetLatest(&out); err != nil {
+		return SantaTeresaState{}, err
+	}
+	return out, nil
+}
+
+func (s *SantaTeresaDBStore) GetLatestContext(ctx context.Context) (SantaTeresaState, error) {
+	var out SantaTeresaState
+	if err := s.Store.GetLatestContext(ctx, &out); err != nil {
 		return SantaTeresaState{}, err
 	}
 	return out, nil

@@ -1,6 +1,7 @@
 package bluerock
 
 import (
+	"context"
 	"time"
 
 	// Import the new generic database package
@@ -39,6 +40,14 @@ func (b *BluerockDBStore) SaveState(state *BluerockState) error {
 func (b *BluerockDBStore) GetLatest() (BluerockState, error) {
 	var s BluerockState
 	if err := b.Store.GetLatest(&s); err != nil {
+		return BluerockState{}, err
+	}
+	return s, nil
+}
+
+func (b *BluerockDBStore) GetLatestContext(ctx context.Context) (BluerockState, error) {
+	var s BluerockState
+	if err := b.Store.GetLatestContext(ctx, &s); err != nil {
 		return BluerockState{}, err
 	}
 	return s, nil

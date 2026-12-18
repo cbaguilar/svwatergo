@@ -1,6 +1,8 @@
 package systemservice
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -13,6 +15,13 @@ type SQLStore struct {
 	Client     database.SQLXClient
 	TableName  string
 	InsertCols []string
+}
+
+const latestQueryTimeout = 5 * time.Second
+
+type timescaleChunkRange struct {
+	RangeStart time.Time `db:"range_start"`
+	RangeEnd   time.Time `db:"range_end"`
 }
 
 func NewSQLStore(client database.SQLXClient, table string, cols []string) *SQLStore {
@@ -36,6 +45,14 @@ func (s *SQLStore) InsertNamed(state any) error {
 }
 
 func (s *SQLStore) GetLatest(dest any) error {
+	ctx, cancel := context.WithTimeout(context.Background(), latestQueryTimeout)
+	defer cancel()
+	return s.GetLatestContext(ctx, dest)
+}
+
+// GetLatestContext queries the newest populated Timescale chunk first. Older
+// compressed chunks are only consulted if a newer chunk contains no rows.
+func (s *SQLStore) GetLatestContext(ctx context.Context, dest any) error {
 	table, err := schema.QuoteIdentifier(s.TableName)
 	if err != nil {
 		return err
@@ -43,8 +60,43 @@ func (s *SQLStore) GetLatest(dest any) error {
 	q := fmt.Sprintf("SELECT * FROM %s ORDER BY plctime DESC LIMIT 1", table)
 	if s.Client.Driver == "sqlite3" {
 		q = fmt.Sprintf("SELECT * FROM %s ORDER BY datetime(plctime) DESC LIMIT 1", table)
+		return s.Client.DB.GetContext(ctx, dest, q)
 	}
-	return s.Client.DB.Get(dest, q)
+	if s.Client.Driver == "postgres" {
+		var hypertable bool
+		isHypertableQ := `SELECT EXISTS (
+  SELECT 1 FROM timescaledb_information.hypertables
+  WHERE hypertable_schema = 'public' AND hypertable_name = ?
+)`
+		isHypertableQ = s.Client.DB.Rebind(isHypertableQ)
+		if err := s.Client.DB.GetContext(ctx, &hypertable, isHypertableQ, s.TableName); err == nil && hypertable {
+			var chunks []timescaleChunkRange
+			chunksQ := `SELECT range_start, range_end
+FROM timescaledb_information.chunks
+WHERE hypertable_schema = 'public' AND hypertable_name = ?
+ORDER BY range_start DESC`
+			chunksQ = s.Client.DB.Rebind(chunksQ)
+			if err := s.Client.DB.SelectContext(ctx, &chunks, chunksQ, s.TableName); err != nil {
+				return fmt.Errorf("list Timescale chunks for %s: %w", s.TableName, err)
+			}
+			for _, chunk := range chunks {
+				chunkQ := fmt.Sprintf("SELECT * FROM %s WHERE plctime >= ? AND plctime < ? ORDER BY plctime DESC LIMIT 1", table)
+				chunkQ = s.Client.DB.Rebind(chunkQ)
+				err := s.Client.DB.GetContext(ctx, dest, chunkQ, chunk.RangeStart, chunk.RangeEnd)
+				if err == sql.ErrNoRows {
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				return nil
+			}
+			return sql.ErrNoRows
+		} else if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+	return s.Client.DB.GetContext(ctx, dest, q)
 }
 
 func (s *SQLStore) GetRange(dest any, start, end time.Time) error {

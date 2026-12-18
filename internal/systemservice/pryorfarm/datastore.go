@@ -1,6 +1,7 @@
 package pryorfarm
 
 import (
+	"context"
 	"time"
 
 	"github.com/cbaguilar/svwatergo/internal/database"
@@ -37,6 +38,14 @@ func (s *PryorFarmDBStore) SaveState(st *PryorFarmState) error {
 func (s *PryorFarmDBStore) GetLatest() (PryorFarmState, error) {
 	var out PryorFarmState
 	if err := s.Store.GetLatest(&out); err != nil {
+		return PryorFarmState{}, err
+	}
+	return out, nil
+}
+
+func (s *PryorFarmDBStore) GetLatestContext(ctx context.Context) (PryorFarmState, error) {
+	var out PryorFarmState
+	if err := s.Store.GetLatestContext(ctx, &out); err != nil {
 		return PryorFarmState{}, err
 	}
 	return out, nil

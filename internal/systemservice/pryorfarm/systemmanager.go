@@ -1,6 +1,7 @@
 package pryorfarm
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"time"
@@ -32,6 +33,20 @@ func (m *PryorFarmManager) GetLatestPryorFarm() PryorFarmState {
 
 func (m *PryorFarmManager) GetLatest() (map[string]interface{}, error) {
 	latest, err := m.DB.GetLatest()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get latest PryorFarm state: %w", err)
+	}
+	return util.StructToMap(latest)
+}
+
+func (m *PryorFarmManager) GetLatestContext(ctx context.Context) (map[string]interface{}, error) {
+	store, ok := m.DB.(interface {
+		GetLatestContext(context.Context) (PryorFarmState, error)
+	})
+	if !ok {
+		return m.GetLatest()
+	}
+	latest, err := store.GetLatestContext(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get latest PryorFarm state: %w", err)
 	}

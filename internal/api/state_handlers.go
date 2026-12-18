@@ -2,7 +2,9 @@
 package api
 
 import (
+	"context"
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -16,9 +18,10 @@ import (
 )
 
 const (
-	defaultRangeMaxPoints = 2000
-	maxRangeMaxPoints     = 5000
-	maxUnsampledRange     = 24 * time.Hour
+	latestStateRequestTimeout = 5 * time.Second
+	defaultRangeMaxPoints     = 2000
+	maxRangeMaxPoints         = 5000
+	maxUnsampledRange         = 24 * time.Hour
 )
 
 type StateAPI struct {
@@ -42,8 +45,23 @@ func (a *StateAPI) GetLatest(c *gin.Context) {
 		c.JSON(http.StatusNotFound, errJSON("NotFound", "unknown site", gin.H{"site": site}))
 		return
 	}
-	data, err := mgr.GetLatest()
+	ctx, cancel := context.WithTimeout(c.Request.Context(), latestStateRequestTimeout)
+	defer cancel()
+	var data map[string]interface{}
+	var err error
+	if contextManager, ok := mgr.(systemservice.ContextLatestManager); ok {
+		data, err = contextManager.GetLatestContext(ctx)
+	} else {
+		data, err = mgr.GetLatest()
+	}
 	if err != nil {
+		if c.Request.Context().Err() != nil {
+			return
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			c.JSON(http.StatusGatewayTimeout, errJSON("Timeout", "latest sensor state query exceeded its deadline", nil))
+			return
+		}
 		c.JSON(http.StatusInternalServerError, errJSON("Internal", "failed to get latest", gin.H{"err": err.Error()}))
 		return
 	}

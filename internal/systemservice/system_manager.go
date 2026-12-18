@@ -1,6 +1,7 @@
 package systemservice
 
 import (
+	"context"
 	"time"
 )
 
@@ -11,6 +12,12 @@ type SystemManager interface {
 	GetRange(start, end time.Time) ([]map[string]interface{}, error)
 	GetLatest() (map[string]interface{}, error)
 	Coverage() (Coverage, error)
+}
+
+// ContextLatestManager allows HTTP callers to cancel a latest-state query when
+// their request is canceled or reaches its deadline.
+type ContextLatestManager interface {
+	GetLatestContext(context.Context) (map[string]interface{}, error)
 }
 
 // Optional capability for validating/parsing an incoming record without writing it.

@@ -1,6 +1,7 @@
 package santateresa
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"time"
@@ -32,6 +33,20 @@ func (m *SantaTeresaManager) GetLatestSantaTeresa() SantaTeresaState {
 
 func (m *SantaTeresaManager) GetLatest() (map[string]interface{}, error) {
 	latest, err := m.DB.GetLatest()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get latest SantaTeresa state: %w", err)
+	}
+	return util.StructToMap(latest)
+}
+
+func (m *SantaTeresaManager) GetLatestContext(ctx context.Context) (map[string]interface{}, error) {
+	store, ok := m.DB.(interface {
+		GetLatestContext(context.Context) (SantaTeresaState, error)
+	})
+	if !ok {
+		return m.GetLatest()
+	}
+	latest, err := store.GetLatestContext(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get latest SantaTeresa state: %w", err)
 	}
